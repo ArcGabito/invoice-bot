@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import sys
 import time
-import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -64,7 +63,7 @@ detraction_app = typer.Typer(
     help="Detracciones: pending · deposit · payment-file", no_args_is_help=True
 )
 taxpayer_app = typer.Typer(
-    help="Condición tributaria de proveedores: set · import-padron · retentions",
+    help="Condición tributaria de proveedores: show · set · import-padron · retentions",
     no_args_is_help=True,
 )
 app.add_typer(sire_app, name="sire")
@@ -686,7 +685,6 @@ def resolve(
 def serve(
     host: Annotated[str | None, typer.Option(help="Por defecto INVOICEBOT_SERVE_HOST")] = None,
     port: Annotated[int | None, typer.Option(help="Por defecto INVOICEBOT_SERVE_PORT")] = None,
-    open_browser: Annotated[bool, typer.Option("--open", help="Abre el navegador")] = False,
     workers: Annotated[int, typer.Option(min=1, max=32)] = 1,
 ) -> None:
     """Inicia la API REST y la pantalla de revisión (uvicorn)."""
@@ -701,8 +699,8 @@ def serve(
             ctx.ensure_schema()
             if ctx.users.count_active() == 0:
                 typer.echo(
-                    "Aviso: no hay usuarios activos. Crea uno con `invoicebot user add <usuario>` "
-                    "para entrar a la pantalla de revisión.",
+                    "No hay usuarios activos. Para una instalación nueva configura "
+                    "INVOICEBOT_BOOTSTRAP_TOKEN y entra en /setup por HTTPS.",
                     err=True,
                 )
         except Exception as error:
@@ -715,8 +713,6 @@ def serve(
         shown = "localhost" if bind_host in ("0.0.0.0", "::") else bind_host  # noqa: S104
         url = f"{scheme}://{shown}:{bind_port}/"
         typer.echo(f"InvoiceBot {__version__} escuchando en {url} (API en {url}docs)", err=True)
-        if open_browser:
-            webbrowser.open(url)
         ctx.close()
         uvicorn.run(
             "invoicebot.api.main:app",
@@ -1017,42 +1013,30 @@ def mail_list(limit: int = 20) -> None:
 
 @mail_app.command("login")
 def mail_login() -> None:
-    """Inicia sesión en Gmail u Outlook / Microsoft 365 y guarda el acceso."""
+    """Inicia sesión en Outlook / Microsoft 365 por código de dispositivo."""
 
     def command(ctx: AppContext, out: Out) -> int:
         from invoicebot.infrastructure.mail.factory import login_scope
         from invoicebot.infrastructure.mail.login import (
-            google_login,
             microsoft_device_login,
             write_mail_token,
         )
 
         mail = ctx.config.mail
-        if mail.provider == "gmail":
-            if not mail.google.client_id or not mail.google.client_secret_set:
-                raise ConfigError(
-                    "Define INVOICEBOT_MAIL_GOOGLE_CLIENT_ID e INVOICEBOT_MAIL_GOOGLE_CLIENT_SECRET"
-                )
-            token = google_login(
-                client_id=mail.google.client_id,
-                client_secret=ctx.config.secret("INVOICEBOT_MAIL_GOOGLE_CLIENT_SECRET") or "",
-                scope=login_scope(mail),
-                open_browser=webbrowser.open,
-                say=typer.echo,
+        if mail.provider != "graph":
+            raise ConfigError(
+                "El código de dispositivo requiere INVOICEBOT_MAIL_PROVIDER=graph. "
+                "En Gmail configura una cuenta de servicio o INVOICEBOT_MAIL_REFRESH_TOKEN."
             )
-            client_id = mail.google.client_id
-        elif mail.provider == "graph":
-            if not mail.microsoft.client_id:
-                raise ConfigError("Define INVOICEBOT_MAIL_MS_CLIENT_ID")
-            token = microsoft_device_login(
-                client_id=mail.microsoft.client_id,
-                tenant=mail.microsoft.tenant,
-                scope=login_scope(mail),
-                say=typer.echo,
-            )
-            client_id = mail.microsoft.client_id
-        else:
-            raise ConfigError("`mail login` es para INVOICEBOT_MAIL_PROVIDER=gmail o graph")
+        client_id = mail.microsoft.client_id
+        if not client_id:
+            raise ConfigError("Define INVOICEBOT_MAIL_MS_CLIENT_ID")
+        token = microsoft_device_login(
+            client_id=client_id,
+            tenant=mail.microsoft.tenant,
+            scope=login_scope(mail),
+            say=typer.echo,
+        )
         write_mail_token(
             mail.token_file,
             provider=mail.provider,
@@ -1986,6 +1970,42 @@ def detractions_payment_file(
         output.write_text(content, encoding="ascii", newline="")
         out.line(f"Archivo {output} con {len(invoice_ids)} detracciones")
         out.data({"path": str(output), "invoices": invoice_ids})
+        return ExitCode.OK
+
+    _run(command)
+
+
+@taxpayer_app.command("show")
+def taxpayers_show(ruc: str) -> None:
+    """Consulta el último estado del RUC (24 horas) y los padrones locales."""
+
+    def command(ctx: AppContext, out: Out) -> int:
+        from invoicebot.application.taxpayers import supplier_status
+        from invoicebot.domain.sunat_status import DOMICILE_CONDITION, TAXPAYER_STATUS
+
+        ctx.ensure_schema()
+        status = supplier_status(ctx, ruc)
+        assert status is not None  # La CLI tiene acceso a todas las empresas.
+        out.line(f"RUC {status.ruc}")
+        if status.sunat:
+            code = status.sunat.estado_ruc or "sin dato"
+            address = status.sunat.cond_domi_ruc or "sin dato"
+            out.line(
+                f"  SUNAT ({status.sunat.checked_at.isoformat()}) "
+                f"{TAXPAYER_STATUS.get(code, code)} · {DOMICILE_CONDITION.get(address, address)}"
+            )
+        else:
+            out.line("  Sin verificación del RUC en las últimas 24 horas")
+        if status.padron:
+            row = status.padron
+            out.line(
+                f"  Buen contribuyente {row.good_taxpayer}, agente de retención "
+                f"{row.retention_agent}, agente de percepción {row.perception_agent} "
+                f"({row.source}, {row.updated_at.isoformat()})"
+            )
+        else:
+            out.line("  Sin datos de padrón local")
+        out.data(status.model_dump(mode="json"))
         return ExitCode.OK
 
     _run(command)

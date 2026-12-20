@@ -1,14 +1,14 @@
 # Plan por fases: InvoiceBot
 
-> **Objetivo**: que InvoiceBot automatice de punta a punta el proceso de **cuentas por pagar** de una empresa peruana, desde que llega el comprobante del proveedor hasta que queda registrado, aprobado, pagado y cuadrado con SUNAT. Debe desplegarse con la misma imagen en un **VPS** (Docker Compose) o en **Azure Container Apps**.
+> **Objetivo**: que InvoiceBot automatice de punta a punta el proceso de **cuentas por pagar** de una empresa peruana, desde que llega el comprobante del proveedor hasta que queda registrado, aprobado, pagado y cuadrado con SUNAT. Debe desplegarse con la misma imagen en un **VPS** (Docker Compose), en **Azure Container Apps** o en **Kubernetes** con Helm. La administración se realiza en la propia aplicación web.
 >
 > Stack: **Python 3.13 + uv · FastAPI · SQL Server / Azure SQL · Redis · colas (Dramatiq) · Docker**.
 
-## Punto de partida (v1.0.0)
+## Punto de partida histórico (v1.0.0)
 
-**Ya funciona**: lectura de XML UBL sin IA, PDF/OCR/IA (Claude, Ollama), validación tributaria determinista, duplicados con `sp_getapplock`, verificación en SUNAT, correo (IMAP, Gmail, Microsoft 365), revisión humana web y CLI, exportación a Excel/CSV, API REST con claves, Bicep para Azure, Compose para VPS y tareas programadas en Windows.
+**Ya funciona**: lectura de XML UBL sin IA, PDF/OCR/IA (Claude, Ollama), validación tributaria determinista, duplicados con `sp_getapplock`, verificación en SUNAT, correo (IMAP, Gmail, Microsoft 365), revisión humana web y CLI, exportación a Excel/CSV, API REST con claves, Bicep para Azure y Compose para VPS.
 
-**Falta para una operación empresarial**:
+**Pendientes identificados en la versión inicial**
 
 - El ciclo `invoicebot run --watch` es **un solo proceso** que hace todo en serie: correo, escaneo, SUNAT y exportación, con un `ThreadPoolExecutor` dentro. No escala horizontalmente y un documento lento frena a los demás.
 - `POST /api/v1/documents` procesa **dentro de la petición HTTP** (OCR e IA bloquean la respuesta).
@@ -51,7 +51,7 @@
 | Fuente de verdad | **SQL Server** | Los trabajos se registran en una tabla `jobs`; Redis guarda los mensajes y el progreso en vivo, nunca el único estado de negocio |
 | Consistencia | **Outbox transaccional** | El cambio de negocio y el evento se guardan en la misma transacción, y un relay los publica en Redis. Si Redis cae, no se pierde nada |
 | Idempotencia | SHA-256 por archivo (ya existe) + cabecera `Idempotency-Key` en la API (Redis, 24 h) | Reintentar no duplica comprobantes ni llamadas a la IA |
-| Modo sin Redis | `INVOICEBOT_QUEUE_BACKEND=inline` | Ejecuta los actores en el mismo proceso. Sirve para pruebas, desarrollo e instalaciones pequeñas en Windows |
+| Modo sin Redis | `INVOICEBOT_QUEUE_BACKEND=inline` | Ejecuta los actores en el mismo proceso. Sirve para pruebas, desarrollo y ejecuciones puntuales |
 | Redis | `appendonly yes`, `maxmemory-policy noeviction`, ACL con contraseña, sin puerto público | Con desalojo de claves se perderían trabajos de la cola |
 
 ### Colas de InvoiceBot
@@ -79,7 +79,7 @@ Cada actor es **idempotente**: recibe un identificador, no el documento, y vuelv
 - [x] **Candados**: el ciclo y el programador usan `sp_getapplock` (SQL Server). *Cambio respecto del plan*: no se movieron a Redis, porque así funcionan igual con y sin Redis y se liberan solos si el proceso muere.
 - [x] **Esperas y reintentos**: *cambio respecto del plan*: no usan la cola de espera de Dramatiq. Quedan en SQL Server (`run_after`) y los publica el programador, así Redis solo tiene trabajos listos y KEDA puede bajar los workers a cero.
 - [x] **Límites de llamadas** a la IA y a SUNAT compartidos entre workers (ventana deslizante en Redis).
-- [ ] **Caché** del estado de RUC y padrones de SUNAT en Redis: queda para la Fase 3 (SIRE y reverificación).
+- [x] **Caché del estado del RUC y padrones** en Redis (hasta 24 h), con control de acceso por empresa y respaldo en SQL Server. [Consulta y operación](docs/cumplimiento-tributario.md#consulta-de-ruc-y-padrones).
 - [x] **Salud y métricas**: `/readyz` comprueba SQL Server, esquema y la cola. `/metrics` publica trabajos por tarea y estado, la espera del más antiguo y los mensajes listos y muertos por cola.
 - [x] **Docker Compose**: `api`, `worker`, `extractor`, `scheduler`, `redis` (AOF, `noeviction`, contraseña) y `migrate`, más los perfiles `sql` y `proxy`.
 - [x] **Azure (Bicep)**: `mode=queue` con Azure Managed Redis, Container Apps `worker` y `extractor` con reglas KEDA `redis`, Job `scheduler` y Job `migrate`. `mode=cycle` mantiene el Job clásico. El workflow ejecuta las migraciones antes de dar por terminado el despliegue.
@@ -123,6 +123,7 @@ Cada actor es **idempotente**: recibe un identificador, no el documento, y vuelv
 - [x] **SIRE, Registro de Compras Electrónico**: importación de la propuesta descargada (TXT, CSV o ZIP, lectura por encabezados) y cuadre con lo registrado. El reporte en Excel muestra faltantes, sobrantes y diferencias de importe, IGV o fecha.
 - [ ] *Pendiente*: la descarga automática con el API SIRE (credenciales de SUNAT y tickets) y el archivo de ajustes. Se harán con el manual vigente del API y una cuenta de pruebas; no se inventaron endpoints.
 - [x] **Reverificación programada** en SUNAT del mes anterior antes del cierre (`sunat.reverify`).
+- [x] **Consulta de proveedores** mediante `taxpayers show`, `GET /api/v1/suppliers/{ruc}/tax-status` y precarga con `sunat.ruc_status`. Reutiliza la consulta integrada del comprobante y los padrones importados.
 - [x] **Detracciones (SPOT)**: pendientes, constancias de depósito, alerta de detracciones sin depositar y **archivo de depósito masivo** (layout aislado para verificarlo con la guía vigente).
 - [x] **Retenciones**: cálculo del 3 % con la condición del proveedor (padrones de buenos contribuyentes y agentes). *Pendiente*: emitir el comprobante de retención (requiere un OSE o SEE).
 - [x] Alertas de **plazo de anotación** (12 periodos) y de detracciones pendientes (`compliance.alerts`).
@@ -145,7 +146,8 @@ Cada actor es **idempotente**: recibe un identificador, no el documento, y vuelv
 
 - [x] **Portal de proveedores**: enlace mágico por correo (sin enumerar contactos), subida de XML y PDF, y consulta del estado y la fecha de pago. Los contactos se aprenden del correo de origen.
 - [x] **Antifraude**: proveedor nuevo con monto alto, importe fuera del rango histórico y duplicados difusos. Son advertencias que impiden la aprobación automática y publican `invoice.fraud_alert`. El cambio de cuenta bancaria lo cubre bank-bot y el RUC dado de baja, la verificación en SUNAT.
-- [x] **Indicadores**: procesamiento sin intervención (STP), tiempos de ciclo, costo de IA por comprobante y comprobantes observados, en la API, la CLI y la vista `v_invoice_lifecycle` para Power BI. *Pendiente*: un panel gráfico propio (la vista alimenta Power BI).
+- [x] **Indicadores**: procesamiento sin intervención (STP), tiempos de ciclo, costo de IA por comprobante y comprobantes observados, en la API, la CLI y la vista `v_invoice_lifecycle` para Power BI.
+- [x] [**Panel de administración web**](docs/administracion.md) en `/admin` con gráficos por mes y empresa, alta de empresas, permisos de usuarios, trabajos, servicios y carga de comprobantes.
 
 ## Fase 6: Producción a escala ✅
 
@@ -156,6 +158,15 @@ Cada actor es **idempotente**: recibe un identificador, no el documento, y vuelv
 - [x] **Seguridad continua**: Dependabot para `uv.lock`, Docker y Actions; Trivy (informativo por ahora) y SBOM SPDX en el CI; resumen de OWASP ASVS nivel 2; límite de peticiones por clave en Redis (pendiente de la Fase 1).
 - [x] **Pruebas de carga**: `deploy/load/k6-api.js` con umbrales de p95.
 - [x] Prueba de humo con **IA real** (Ollama `qwen3.5:4b`): un PDF sin XML se extrajo y validó sin incidencias.
+
+## Fase 7 · Operación cloud desde el navegador
+
+- [x] Retirar el proyecto de escritorio y unificar la ejecución en Linux.
+- [x] Crear el primer administrador por HTTPS con un secreto de instalación y exclusión transaccional entre réplicas.
+- [x] Administrar horarios, pausar tareas y restablecer contraseñas locales desde el panel.
+- [x] Ofrecer Ollama como servicio privado opcional en Compose.
+- [x] Incorporar [Helm](docs/despliegue-kubernetes.md) y validar las plantillas junto con Compose y Bicep.
+- [ ] Validar en infraestructura real el escalado, las copias, la recuperación y la actualización de cada destino cloud.
 
 ---
 

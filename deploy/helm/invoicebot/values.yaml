@@ -1,0 +1,30 @@
+# Fija la imagen por SHA en producción.
+image: ghcr.io/arcgabito/invoice-bot:latest
+imagePullSecrets: []
+# Recursos existentes en el mismo espacio de nombres, incluidos durante la migración.
+runtimeSecret: invoicebot-runtime
+bootstrapSecret: ""
+dataClaim: invoicebot-data
+# IP o redes del proxy HTTPS que envía X-Forwarded-Proto.
+trustedProxies: "127.0.0.1"
+resources:
+  api:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  worker:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  extractor:
+    requests: {cpu: 500m, memory: 512Mi}
+    limits: {memory: 2Gi}
+  scheduler:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  migrate:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
+replicas:
+  api: 2
+  worker: 1
+  extractor: 1
+  scheduler: 1

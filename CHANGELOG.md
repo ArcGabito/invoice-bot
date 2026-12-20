@@ -2,6 +2,19 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). El proyecto sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## Sin publicar
+
+### Añadido
+
+- [Panel web de administración](docs/administracion.md) con indicadores, carga de documentos, gestión de accesos, trabajos y diagnóstico de IA.
+- Prueba opcional de extracción con Ollama real. Configuración de Ollama, URL pública y subred de infraestructura en Azure Container Apps y GitHub Actions.
+- [Ficha tributaria del proveedor](docs/cumplimiento-tributario.md#consulta-de-ruc-y-padrones) por CLI y API, con caché opcional de Redis, precarga por tarea y visibilidad por empresa.
+
+### Corregido
+
+- Compose fija la dirección y el puerto internos de la API aunque el archivo de configuración incluya los valores de desarrollo. Las credenciales administrativas de SQL se excluyen del entorno de la API y los workers.
+- La importación reconoce padrones de dos columnas separados por `|`. Al registrar un proveedor, los indicadores sin marcar se devuelven como `false`.
+
 ## [1.1.0] - 2026-11-22
 
 Plataforma empresarial: colas, multiempresa, cuentas por pagar de punta a punta, cumplimiento tributario, portal de proveedores y operación en producción. Plan completo en [ROADMAP.md](ROADMAP.md).

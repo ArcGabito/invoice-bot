@@ -9,11 +9,20 @@
 <body class="login">
   <main class="login-card">
     <h1>InvoiceBot</h1>
-    <p class="muted">Revisión de comprobantes · v{{ version }}</p>
-    <form id="login-form" autocomplete="on">
-      <label>Usuario <input name="username" autocomplete="username" required maxlength="40" autofocus></label>
+    <p class="muted">{{ 'Crear el primer administrador' if setup else 'Gestión de comprobantes' }} · v{{ version }}</p>
+    <form id="login-form" method="post" autocomplete="on">
+      {% if setup %}
+      <label>Código de instalación<input name="token" type="password" autocomplete="off" required minlength="32" maxlength="256" autofocus></label>
+      {% endif %}
+      <label>Usuario <input name="username" autocomplete="username" required maxlength="40" {% if not setup %}autofocus{% endif %}></label>
+      {% if setup %}
+      <label>Contraseña (12 caracteres como mínimo)<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
+      <label>Confirmar contraseña<input name="confirm" type="password" autocomplete="new-password" required maxlength="256"></label>
+      <button type="submit" class="primary">Crear administrador</button>
+      {% else %}
       <label>Contraseña <input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
       <button type="submit" class="primary">Entrar</button>
+      {% endif %}
       <p id="login-error" class="error" role="alert">{{ error }}</p>
     </form>
     {% if sso %}

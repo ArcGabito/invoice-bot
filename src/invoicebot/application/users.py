@@ -60,6 +60,17 @@ def _check_role(role: str) -> str:
     return role
 
 
+def bootstrap_admin(users: UserRepository, username: str, password: str) -> int:
+    name = normalize_username(username)
+    return users.insert(
+        username=name,
+        display_name=name,
+        password_hash=hash_password(_check_password(password)),
+        role="admin",
+        first_only=True,
+    )
+
+
 def add_user(
     users: UserRepository,
     username: str,
@@ -84,9 +95,8 @@ def add_user(
         password_hash=hash_password(secret),
         role=_check_role(role),
         email=email,
+        company_ids=company_ids,
     )
-    if company_ids is not None:
-        users.set_companies(user_id, company_ids)
     user = users.get_by_id(user_id)
     assert user is not None
     return UserWithPassword(user, secret, generated)

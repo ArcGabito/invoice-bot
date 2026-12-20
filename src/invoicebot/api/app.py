@@ -1,7 +1,7 @@
 """API REST (FastAPI) y pantalla de revisión de InvoiceBot.
 
 Pensada para correr detrás de un proxy HTTPS (Azure Container Apps, Caddy/Nginx en
-un VPS) o con TLS propio (INVOICEBOT_SERVE_TLS_CERT/_KEY en una VM Windows).
+un VPS) o con TLS propio (INVOICEBOT_SERVE_TLS_CERT/_KEY).
 """
 
 import asyncio
@@ -29,10 +29,11 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from invoicebot import __version__
+from invoicebot.api import admin
 from invoicebot.api.security import (
     SAFE_METHODS,
     LoginThrottle,
@@ -53,11 +54,12 @@ from invoicebot.application import (
     purchasing,
     review,
     tax,
+    taxpayers,
 )
 from invoicebot.application.companies import add_company
 from invoicebot.application.exchange_rates import save_exchange_rates
 from invoicebot.application.reports import build_export, check_month, find_duplicates
-from invoicebot.application.users import authenticate, resolve_oidc_user
+from invoicebot.application.users import authenticate, bootstrap_admin, resolve_oidc_user
 from invoicebot.application.verify_sunat import verify_sunat
 from invoicebot.context import AppContext
 from invoicebot.domain import access
@@ -121,6 +123,10 @@ class SecurityHeaders(BaseHTTPMiddleware):
         headers.setdefault("Referrer-Policy", "no-referrer")
         headers.setdefault("X-Frame-Options", "DENY")
         headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        if request.url.path.startswith(
+            ("/admin", "/api/v1/admin", "/login", "/setup", "/api/v1/auth")
+        ):
+            headers["Cache-Control"] = "no-store"
         if request.url.path.startswith(("/docs", "/redoc")):
             return response  # Swagger UI usa recursos de su CDN.
         headers.setdefault(
@@ -140,6 +146,12 @@ class SecurityHeaders(BaseHTTPMiddleware):
 class LoginBody(BaseModel):
     username: str = Field(max_length=100)
     password: str = Field(max_length=300)
+
+
+class SetupBody(BaseModel):
+    token: SecretStr = Field(max_length=256)
+    username: str = Field(min_length=2, max_length=40)
+    password: SecretStr = Field(min_length=12, max_length=256)
 
 
 class NoteBody(BaseModel):
@@ -352,6 +364,7 @@ def create_app(context: AppContext | None = None) -> FastAPI:
         ctx.logger.info("OpenTelemetry activo (OTEL_EXPORTER_OTLP_ENDPOINT)")
     app.state.run_thread = None
     app.add_middleware(SecurityHeaders)
+    app.include_router(admin.router)
     app.mount("/static", StaticFiles(directory=_HERE / "static"), name="static")
     templates = Jinja2Templates(directory=_HERE / "templates")
 
@@ -365,7 +378,9 @@ def create_app(context: AppContext | None = None) -> FastAPI:
         return ApiResponse({"detail": error.message, "code": error.code}, status_code=status)
 
     @app.exception_handler(RequestValidationError)
-    async def validation_error(_: Request, error: RequestValidationError) -> Response:
+    async def validation_error(request: Request, error: RequestValidationError) -> Response:
+        if request.url.path.startswith("/api/v1/auth/"):
+            return ApiResponse({"detail": "Datos de acceso no válidos"}, status_code=422)
         return ApiResponse(
             {"detail": "Datos no válidos", "errors": error.errors()}, status_code=422
         )
@@ -468,8 +483,61 @@ def create_app(context: AppContext | None = None) -> FastAPI:
             {"version": __version__, "user": principal, "csrf": principal.csrf},
         )
 
+    @app.get("/admin", include_in_schema=False, response_model=None)
+    def admin_page(request: Request) -> Response:
+        try:
+            principal = authenticate_request(request)
+        except HTTPException:
+            return RedirectResponse("/login?next=admin", status_code=303)
+        admin.require_admin(principal)
+        return templates.TemplateResponse(
+            request,
+            "admin.html",
+            {
+                "user": principal,
+                "roles": access.ROLE_LABELS,
+                "timezone": ctx.config.timezone,
+                "version": __version__,
+                "month": ctx.config.today()[:7],
+            },
+        )
+
+    def setup_available() -> bool:
+        return bool(ctx.config.secret("INVOICEBOT_BOOTSTRAP_TOKEN")) and not ctx.users.has_users()
+
+    def require_setup(request: Request) -> None:
+        if not setup_available():
+            raise HTTPException(404, "Alta inicial no disponible")
+        if request.url.scheme != "https":
+            raise HTTPException(403, "Abre el panel mediante HTTPS para crear el administrador")
+
+    @app.get("/setup", include_in_schema=False, response_class=HTMLResponse)
+    def setup_page(request: Request) -> Response:
+        require_setup(request)
+        return templates.TemplateResponse(
+            request, "login.html", {"setup": True, "version": __version__}
+        )
+
+    @app.post("/api/v1/auth/setup", status_code=201, tags=["auth"])
+    def setup(request: Request, body: SetupBody) -> dict[str, bool]:
+        require_setup(request)
+        throttle: LoginThrottle = app.state.throttle
+        keys = [f"setup:{client_ip(request)}"]
+        if throttle.is_locked(keys):
+            raise HTTPException(429, "Demasiados intentos. Espera 15 minutos.")
+        expected = ctx.config.secret("INVOICEBOT_BOOTSTRAP_TOKEN") or ""
+        if not secrets.compare_digest(expected.encode(), body.token.get_secret_value().encode()):
+            throttle.record_failure(keys)
+            raise HTTPException(403, "Código de instalación incorrecto")
+        user_id = bootstrap_admin(ctx.users, body.username, body.password.get_secret_value())
+        ctx.logger.info("Alta inicial del administrador #%s", user_id)
+        throttle.clear(keys)
+        return {"ok": True}
+
     @app.get("/login", include_in_schema=False, response_class=HTMLResponse)
     def login_page(request: Request, error: str | None = None) -> Response:
+        if setup_available():
+            return RedirectResponse("/setup", status_code=303)
         oidc = ctx.config.oidc
         return templates.TemplateResponse(
             request,
@@ -508,6 +576,8 @@ def create_app(context: AppContext | None = None) -> FastAPI:
     @app.get("/auth/oidc/login", include_in_schema=False)
     def oidc_login(request: Request) -> Response:
         """Redirige al proveedor (Microsoft, Google…) con PKCE, state y nonce."""
+        if setup_available():
+            return RedirectResponse("/setup", status_code=303)
         if not ctx.config.oidc.enabled:
             raise HTTPException(404, "Inicio de sesión único no configurado")
         verifier, challenge = pkce_pair()
@@ -1281,6 +1351,14 @@ def create_app(context: AppContext | None = None) -> FastAPI:
             "items": items,
             "total_cents": sum(i["retention_cents"] for i in items),
         }
+
+    @app.get("/api/v1/suppliers/{ruc}/tax-status", tags=["tributario"])
+    def get_supplier_status(ruc: str, _: Reader) -> taxpayers.TaxpayerStatus:
+        """Última verificación visible del RUC en 24 horas y condición tributaria local."""
+        result = taxpayers.supplier_status(ctx, ruc)
+        if result is None:
+            raise HTTPException(404, "Proveedor no encontrado")
+        return result
 
     @app.put("/api/v1/suppliers/{ruc}/tax-status", tags=["tributario"])
     def supplier_status(ruc: str, body: SupplierStatusBody, _: Reviewer) -> dict[str, Any]:

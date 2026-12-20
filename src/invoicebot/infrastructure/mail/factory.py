@@ -75,8 +75,7 @@ def _stored_refresh_token(config: Config, provider: str, client_id: str) -> str:
     if from_env:
         return from_env
     raise ConfigError(
-        "Falta el acceso al buzón: inicia sesión una vez con `invoicebot mail login` "
-        "(o define INVOICEBOT_MAIL_REFRESH_TOKEN en .env)."
+        "Falta INVOICEBOT_MAIL_REFRESH_TOKEN. Para Microsoft 365 también puedes usar `invoicebot mail login`."
     )
 
 

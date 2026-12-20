@@ -17,7 +17,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
@@ -67,7 +67,7 @@ jobs:
           --health-retries 20
           --health-start-period 30s
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
@@ -83,20 +83,29 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest --cov --cov-report=term-missing:skip-covered
 
-  windows:
-    runs-on: windows-latest
+  cloud:
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
         with:
-          enable-cache: true
-      - run: uv sync --locked
-      - run: uv run pytest tests/unit
+          version: v3.17.3
+      - name: Validar Kubernetes y alta inicial exclusiva de la API
+        run: |
+          helm lint deploy/helm/invoicebot
+          helm template invoicebot deploy/helm/invoicebot --set bootstrapSecret=invoicebot-setup > /tmp/install.yaml
+          test "$(grep -c 'name: INVOICEBOT_BOOTSTRAP_TOKEN' /tmp/install.yaml)" -eq 1
+          helm template invoicebot deploy/helm/invoicebot > /tmp/normal.yaml
+          test "$(grep -c 'name: INVOICEBOT_BOOTSTRAP_TOKEN' /tmp/normal.yaml)" -eq 0
+      - name: Validar scripts del panel
+        run: |
+          node --check src/invoicebot/api/static/admin.js
+          node --check src/invoicebot/api/static/login.js
 
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Construir la imagen
         run: docker build -t invoicebot:ci .
       - name: La imagen arranca y tiene ODBC y Tesseract
@@ -104,7 +113,11 @@ jobs:
           docker run --rm invoicebot:ci --version
           docker run --rm --entrypoint sh invoicebot:ci -c "odbcinst -q -d | grep -q 'ODBC Driver 18' && tesseract --list-langs | grep -q spa"
       - name: docker-compose.yml es válido
-        run: touch .env && REDIS_PASSWORD=x MSSQL_SA_PASSWORD=x INVOICEBOT_DOMAIN=example.com docker compose --profile sql --profile proxy --profile tools config --quiet
+        run: |
+          touch .env
+          export REDIS_PASSWORD=x
+          docker compose config --quiet
+          MSSQL_SA_PASSWORD=x INVOICEBOT_DOMAIN=example.com docker compose --profile sql --profile proxy --profile tools --profile ollama config --quiet
       - name: La plantilla de Azure (Bicep) compila
         run: az bicep build --file deploy/azure/main.bicep --stdout > /dev/null
       # Vulnerabilidades con parche disponible en la imagen (informativo: no bloquea todavía;
@@ -126,20 +139,20 @@ jobs:
   # Imagen publicada en GHCR para Azure Container Apps y para los VPS (solo en main).
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [lint, test, docker]
+    needs: [lint, test, docker, cloud]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           push: true

@@ -6,7 +6,7 @@ InvoiceBot se despliega con una sola imagen y varios procesos. `deploy/azure/mai
 
 | Recurso | Qué hace | Escala |
 | --- | --- | --- |
-| Container App `invoicebot-api` | API REST, pantalla de revisión y subida de documentos | Por HTTP (`apiMinReplicas`…3) |
+| Container App `invoicebot-api` | Administración web, API REST, revisión y subida de documentos | Por HTTP (`apiMinReplicas`…3) |
 | Container App `invoicebot-worker` | Colas `ingest`, `sunat` y `default` | 0…`workerMaxReplicas` con KEDA según la cola |
 | Container App `invoicebot-extractor` | Cola `extract` (OCR e IA, 1 vCPU / 2 GiB) | 0…`workerMaxReplicas` con KEDA, una réplica cada `extractorQueueLength` mensajes |
 | Container Apps Job `invoicebot-scheduler` | `invoicebot schedule tick`: tareas programadas y reintentos vencidos | Cron `schedulerCron` (cada 2 min) |
@@ -31,27 +31,33 @@ En los dos modos, el Bicep crea además:
 
 ## Desplegar
 
+Para una instalación nueva genera un código de alta con `openssl rand -hex 32` y guárdalo en un gestor de secretos. Facilita ese valor mediante la variable `INVOICEBOT_BOOTSTRAP_TOKEN` al ejecutar el despliegue. En una actualización normal omite el parámetro `bootstrapToken`.
+
 ```bash
 az group create -n rg-invoicebot -l eastus2
 az deployment group create -g rg-invoicebot \
   -f deploy/azure/main.bicep -p deploy/azure/main.parameters.json \
-  -p anthropicApiKey="$ANTHROPIC_API_KEY"
+  -p anthropicApiKey="$ANTHROPIC_API_KEY" bootstrapToken="$INVOICEBOT_BOOTSTRAP_TOKEN"
 az containerapp job start -g rg-invoicebot -n invoicebot-migrate   # crea el esquema
 ```
 
 La salida muestra `apiUrl` (HTTPS con certificado administrado). Las réplicas no migran el esquema (`INVOICEBOT_AUTO_MIGRATE=false`): mientras falte, `/readyz` responde 503 y la revisión anterior sigue atendiendo.
 
-Crea el primer usuario de la pantalla de revisión con una ejecución manual del Job de migraciones:
+Espera a que el Job termine con estado `Succeeded`. La salida `adminUrl` abre el [panel](administracion.md) por HTTPS. En el primer acceso registra el administrador con el código. Bicep pasa este secreto solo a la API. Retíralo al terminar y vuelve a desplegar sin el parámetro. Para un dominio propio establece `publicUrl` con su URL HTTPS para los enlaces de aprobación y del portal.
+
+## Ollama desde Azure
+
+Para un servidor de inferencia privado, configura conectividad y DNS entre el entorno de Container Apps y el servidor. En un entorno nuevo puedes indicar la subred de infraestructura preparada para Container Apps. La plantilla no crea la VPN, el servidor de IA ni los registros DNS.
 
 ```bash
-az containerapp job start -g rg-invoicebot -n invoicebot-migrate \
-  --image ghcr.io/arcgabito/invoice-bot:latest \
-  --command invoicebot --args "user,add,admin,--name,Administrador"
-az containerapp job execution list -g rg-invoicebot -n invoicebot-migrate -o table
-# La contraseña generada aparece en los logs de esa ejecución (Log Analytics).
+az deployment group create -g rg-invoicebot \
+  -f deploy/azure/main.bicep -p deploy/azure/main.parameters.json \
+  -p image="ghcr.io/arcgabito/invoice-bot:$IMAGE_TAG" \
+  -p bootstrapToken="$INVOICEBOT_BOOTSTRAP_TOKEN" aiProvider=ollama ollamaUrl="$INVOICEBOT_OLLAMA_URL" ollamaModel=qwen3.5:4b \
+  -p infrastructureSubnetId="$INVOICEBOT_INFRASTRUCTURE_SUBNET_ID"
 ```
 
-Y una clave de API para otros sistemas (email-bot, ERP, Power Automate): `invoicebot apikey create email-bot --scope write`.
+Usa una imagen publicada que contenga el panel. Ejecuta el Job de migraciones y prueba la carga de un PDF sintético en **Administración → Servicios** y **Subir archivos**. Para GitHub Actions, selecciona `ollama` en `ai_provider` y define las variables de entorno de GitHub `INVOICEBOT_OLLAMA_URL` y, cuando corresponda, `INVOICEBOT_INFRASTRUCTURE_SUBNET_ID` e `INVOICEBOT_PUBLIC_URL`. Con este proveedor el workflow no envía la clave de Anthropic al despliegue.
 
 ## Configuración
 
@@ -86,7 +92,7 @@ Para un SQL Server con usuario y contraseña, pasa `INVOICEBOT_DB_AUTH=sql` e `I
 
 ## Despliegue desde GitHub Actions
 
-`.github/workflows/deploy-azure.yml` (manual, *Run workflow*) despliega el Bicep y luego ejecuta el Job `migrate` y espera a que termine. Usa una federación OIDC: crea una aplicación en Entra con una credencial federada para `repo:ArcGabito/invoice-bot:environment:production`, dale el rol *Contributor* en el grupo de recursos y guarda `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` y `ANTHROPIC_API_KEY` como secretos del entorno `production`.
+`.github/workflows/deploy-azure.yml` (manual, *Run workflow*) despliega el Bicep y luego ejecuta el Job `migrate` y espera a que termine. Usa una federación OIDC: crea una aplicación en Entra con una credencial federada para `repo:ArcGabito/invoice-bot:environment:production`, dale el rol *Contributor* en el grupo de recursos y guarda `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` y `AZURE_SUBSCRIPTION_ID` como secretos del entorno `production`. Para Claude añade `ANTHROPIC_API_KEY`. Para el alta inicial añade el secreto `INVOICEBOT_BOOTSTRAP_TOKEN` al entorno de producción. Retíralo tras crear el administrador y vuelve a ejecutar el despliegue.
 
 ## Operación
 

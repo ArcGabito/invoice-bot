@@ -103,7 +103,7 @@ def _db_env(test: dict[str, str], name: str) -> dict[str, str] | None:
         env["INVOICEBOT_DB_USER"] = test["INVOICEBOT_TEST_DB_USER"]
         env["INVOICEBOT_DB_PASSWORD"] = test.get("INVOICEBOT_TEST_DB_PASSWORD", "")
     else:
-        env["INVOICEBOT_DB_AUTH"] = "windows"
+        return None
     env["INVOICEBOT_DB_TRUST_CERT"] = test.get("INVOICEBOT_TEST_DB_TRUST_CERT", "false")
     return env
 
@@ -196,3 +196,13 @@ def build_deps(config: Config, repository: InvoiceRepository, **overrides: Any) 
 @pytest.fixture
 def deps(config: Config, repository: InvoiceRepository) -> Deps:
     return build_deps(config, repository)
+
+
+@pytest.fixture
+def redis_url() -> str:
+    url = os.environ.get("INVOICEBOT_TEST_REDIS_URL")
+    if not url:
+        if os.environ.get("INVOICEBOT_TEST_REDIS_REQUIRED") == "true":
+            pytest.fail("Falta INVOICEBOT_TEST_REDIS_URL")
+        pytest.skip("Sin Redis de pruebas: define INVOICEBOT_TEST_REDIS_URL")
+    return url

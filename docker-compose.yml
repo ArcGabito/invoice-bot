@@ -3,8 +3,9 @@
 #
 #   cp .env.example .env                  # base de datos, IA, correo, dominio, Redis…
 #   docker compose --profile sql up -d sqlserver        # opcional: SQL Server en el mismo VPS
-#   docker compose run --rm migrate                     # crea la base y aplica migraciones
-#   docker compose run --rm api user add admin --name "Administrador"
+#   docker compose run --rm migrate db init             # solo para una base nueva
+#   docker compose run --rm migrate                     # actualizaciones
+#   Tras arrancar, abre /admin por HTTPS con INVOICEBOT_BOOTSTRAP_TOKEN.
 #   docker compose --profile sql --profile proxy up -d  # todo, con HTTPS
 #   docker compose up -d --scale worker=3               # más workers en horas pico
 #
@@ -21,7 +22,7 @@
 x-invoicebot: &invoicebot
   build: .
   image: ${INVOICEBOT_IMAGE:-ghcr.io/arcgabito/invoice-bot:latest}
-  env_file: .env
+  env_file: ${INVOICEBOT_COMPOSE_ENV:-.env}
   restart: unless-stopped
   volumes:
     - invoicebot-data:/data
@@ -34,6 +35,14 @@ x-invoicebot: &invoicebot
       condition: service_healthy
 
 x-invoicebot-env: &invoicebot-env
+  # El .env también sirve para desarrollo local. En la imagen siempre se publica 8000.
+  INVOICEBOT_SERVE_HOST: 0.0.0.0
+  INVOICEBOT_SERVE_PORT: '8000'
+  INVOICEBOT_BOOTSTRAP_TOKEN: ''
+  INVOICEBOT_UPLOAD_DIR: /data/inbox/api
+  MSSQL_SA_PASSWORD: ''
+  INVOICEBOT_DB_ADMIN_USER: ''
+  INVOICEBOT_DB_ADMIN_PASSWORD: ''
   INVOICEBOT_DB_SERVER: ${INVOICEBOT_DB_SERVER:-sqlserver}
   INVOICEBOT_BACKUP_DIR: /var/opt/mssql/backup
   INVOICEBOT_DATA_DIR: /data/app
@@ -62,12 +71,17 @@ services:
     environment:
       <<: *invoicebot-env
       INVOICEBOT_AUTO_MIGRATE: 'true'
+      INVOICEBOT_DB_ADMIN_USER: ${INVOICEBOT_DB_ADMIN_USER:-}
+      INVOICEBOT_DB_ADMIN_PASSWORD: ${INVOICEBOT_DB_ADMIN_PASSWORD:-}
 
   api:
     <<: *invoicebot
     command: ['serve', '--workers', '${INVOICEBOT_API_WORKERS:-2}']
     environment:
       <<: *invoicebot-env
+      INVOICEBOT_BOOTSTRAP_TOKEN: ${INVOICEBOT_BOOTSTRAP_TOKEN:-}
+      # La API solo recibe tráfico del proxy y del puerto local del VPS.
+      INVOICEBOT_FORWARDED_ALLOW_IPS: ${INVOICEBOT_FORWARDED_ALLOW_IPS:-*}
     ports:
       - '${INVOICEBOT_API_PUBLISH:-127.0.0.1:8000}:8000'
 
@@ -131,7 +145,7 @@ services:
     environment:
       ACCEPT_EULA: 'Y'
       MSSQL_PID: ${MSSQL_PID:-Express}
-      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Define MSSQL_SA_PASSWORD en .env}
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-}
       TZ: ${TZ:-America/Lima}
     ports:
       - '127.0.0.1:${MSSQL_HOST_PORT:-1433}:1433'
@@ -151,7 +165,8 @@ services:
     image: caddy:2
     restart: unless-stopped
     environment:
-      INVOICEBOT_DOMAIN: ${INVOICEBOT_DOMAIN:?Define INVOICEBOT_DOMAIN en .env}
+      INVOICEBOT_DOMAIN: ${INVOICEBOT_DOMAIN:-}
+    command: ['sh', '-ec', 'test -n "$$INVOICEBOT_DOMAIN" || { echo "Define INVOICEBOT_DOMAIN"; exit 1; }; exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile']
     ports:
       - '80:80'
       - '443:443'
@@ -161,7 +176,21 @@ services:
     depends_on:
       - api
 
+  # Motor privado opcional. Descarga el modelo con "docker compose exec ollama ollama pull …".
+  ollama:
+    profiles: ['ollama']
+    image: ollama/ollama:${OLLAMA_VERSION:-latest}
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ['CMD', 'ollama', 'list']
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
 volumes:
+  ollama-models:
   invoicebot-data:
   redis-data:
   sqlserver-data:

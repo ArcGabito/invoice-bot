@@ -188,3 +188,179 @@ def test_detractions_retentions_and_alerts(context: AppContext, tmp_path: Path):
             created_by="t",
         )
     assert old
+
+
+def test_taxpayer_without_redis(context: AppContext, tmp_path: Path):
+    from sqlalchemy import select
+
+    from invoicebot.application.taxpayers import supplier_status
+    from invoicebot.domain.sunat_status import SunatResult
+    from invoicebot.infrastructure.db.models import Invoice, SunatCheck, utcnow
+
+    assert context.redis is None
+    assert supplier_status(context, SUPPLIER).model_dump() == {
+        "ruc": SUPPLIER,
+        "sunat": None,
+        "padron": None,
+    }
+    path = tmp_path / "agentes.txt"
+    path.write_text(f"RUC|Nombre\n{SUPPLIER}|Proveedor\n", encoding="utf-8")
+    assert tax.import_padron(context, path, kind="retention") == {"imported": 1}
+    status = supplier_status(context, "20-10004721-8")
+    assert status.padron.retention_agent and not status.padron.good_taxpayer
+    assert status.padron.source == "padron:retention"
+    assert status.sunat is None
+
+    invoice_id = next(
+        iter(_scan(context, tmp_path / "entrada", {"a.xml": builders.ubl_invoice()}).values())
+    )
+    context.repository.record_sunat_check(
+        invoice_id=invoice_id, result=SunatResult("1", "00", "12")
+    )
+    context.repository.record_sunat_check(invoice_id=invoice_id, error=("transient", "timeout"))
+    current = supplier_status(context, SUPPLIER)
+    assert current.sunat.cond_domi_ruc == "12"
+    assert current.padron == status.padron
+    with context.db.session() as session:
+        old = utcnow() - timedelta(hours=25)
+        session.get(Invoice, invoice_id).sunat_checked_at = old
+        session.scalar(select(SunatCheck).filter_by(status="success")).checked_at = old
+    assert supplier_status(context, SUPPLIER) == status
+
+
+def test_taxpayer_cli(context: AppContext, monkeypatch):
+    import json
+
+    from typer.testing import CliRunner
+
+    from invoicebot import cli
+
+    row = tax.set_supplier_status(context, SUPPLIER, retention_agent=True)
+    assert row["good_taxpayer"] is False and row["perception_agent"] is False
+    monkeypatch.setattr(cli.OPTIONS, "context", lambda: context)
+    runner = CliRunner()
+    result = runner.invoke(cli.app, ["--json", "taxpayers", "show", SUPPLIER])
+    assert result.exit_code == 0, result.output
+    status = json.loads(result.stdout)
+    assert status["ruc"] == SUPPLIER and status["sunat"] is None
+    assert status["padron"]["retention_agent"] is True
+    assert runner.invoke(cli.app, ["taxpayers", "show", "123"]).exit_code == 2
+
+
+@pytest.fixture
+def cached_context(tmp_path, db_env, clean_db, redis_url):
+    import secrets
+
+    namespace = f"tax-test-{secrets.token_hex(4)}"
+    ctx = AppContext(
+        make_config(
+            tmp_path,
+            {
+                "INVOICEBOT_REDIS_URL": redis_url,
+                "INVOICEBOT_QUEUE_NAMESPACE": namespace,
+                "INVOICEBOT_QUEUE_BACKEND": "inline",
+            },
+            db_env=db_env,
+        )
+    )
+    redis = ctx.redis
+    try:
+        yield ctx
+    finally:
+        for key in redis.scan_iter(f"{namespace}:*"):
+            redis.delete(key)
+        redis.close()
+        ctx.close()
+
+
+@pytest.mark.redis
+def test_taxpayer_redis_cache(cached_context, tmp_path, monkeypatch):
+    from redis.exceptions import ConnectionError as RedisConnectionError
+    from sqlalchemy import select
+
+    from invoicebot.application import taxpayers
+    from invoicebot.domain.sunat_status import SunatResult
+    from invoicebot.infrastructure.db.models import SunatCheck, utcnow
+
+    ctx = cached_context
+    redis = ctx.redis
+    namespace = ctx.config.queue.namespace
+    ids = _scan(ctx, tmp_path / "entrada", {"a.xml": builders.ubl_invoice(doc_id="F001-2")})
+    ctx.repository.record_sunat_check(invoice_id=ids["F001-2"], result=SunatResult("1", "10", "12"))
+    with ctx.db.session() as session:
+        session.scalar(select(SunatCheck)).checked_at = utcnow() - timedelta(hours=23)
+    tax.set_supplier_status(ctx, SUPPLIER, good_taxpayer=True)
+    job = ctx.jobs.enqueue("sunat.ruc_status", {"ruc": SUPPLIER})
+    assert ctx.job_repository.get(job.id)["result"] == {"processed": True}
+    (key,) = redis.scan_iter(f"{namespace}:sunat:*")
+    assert 0 < redis.ttl(key) <= 3600
+    with monkeypatch.context() as patch:
+        patch.setattr(taxpayers, "_read_status", lambda *_: pytest.fail("No usó Redis"))
+        cached = taxpayers.supplier_status(ctx, SUPPLIER)
+        assert cached.sunat.estado_ruc == "10"
+        assert cached.padron.good_taxpayer
+
+    redis.set(key, b"invalid")
+    assert taxpayers.supplier_status(ctx, SUPPLIER) == cached
+    assert taxpayers.TaxpayerStatus.model_validate_json(redis.get(key)) == cached
+
+    def offline(*args, **kwargs):
+        raise RedisConnectionError("offline")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(redis, "get", offline)
+        tax.set_supplier_status(ctx, SUPPLIER, good_taxpayer=False)
+        assert not taxpayers.supplier_status(ctx, SUPPLIER).padron.good_taxpayer
+    with monkeypatch.context() as patch:
+        patch.setattr(redis, "set", offline)
+        assert not taxpayers.supplier_status(ctx, SUPPLIER).padron.good_taxpayer
+    assert not taxpayers.supplier_status(ctx, SUPPLIER).padron.good_taxpayer
+
+    path = tmp_path / "padron.csv"
+    path.write_text(f"RUC,Nombre\n{SUPPLIER},Proveedor\n", encoding="utf-8")
+    tax.import_padron(ctx, path, kind="perception")
+    assert taxpayers.supplier_status(ctx, SUPPLIER).padron.perception_agent
+
+
+@pytest.mark.redis
+def test_taxpayer_cache_respects_company_scope(cached_context, tmp_path):
+    from invoicebot.domain.sunat_status import SunatResult
+
+    ctx = cached_context
+    company_a = add_company(ctx.companies, ruc=COMPANY, name="Empresa A")
+    company_b = add_company(ctx.companies, ruc="20100070970", name="Empresa B")
+    company_c = add_company(ctx.companies, ruc="20131312955", name="Empresa C")
+    ids = _scan(
+        ctx,
+        tmp_path / "entrada",
+        {
+            "a.xml": builders.ubl_invoice(doc_id="F001-1"),
+            "b.xml": builders.ubl_invoice(doc_id="F001-2", customer_ruc=company_b["ruc"]),
+        },
+    )
+    ctx.repository.record_sunat_check(invoice_id=ids["F001-1"], result=SunatResult("1", "00", "00"))
+    ctx.repository.record_sunat_check(invoice_id=ids["F001-2"], result=SunatResult("1", "10", "12"))
+
+    def headers(company):
+        key, _ = ctx.users.create_api_key(
+            name=company["name"], scope="read", created_by="t", company_id=company["id"]
+        )
+        return {"authorization": f"Bearer {key}"}
+
+    url = f"/api/v1/suppliers/{SUPPLIER}/tax-status"
+    with TestClient(create_app(ctx), base_url="https://invoicebot.test") as client:
+        a, b, c = headers(company_a), headers(company_b), headers(company_c)
+        assert client.get(url, headers=a).json()["sunat"]["estado_ruc"] == "00"
+        assert client.get(url, headers=b).json()["sunat"]["estado_ruc"] == "10"
+        assert client.get(url, headers=c).status_code == 404
+        upload, _ = ctx.users.create_api_key(
+            name="escáner", scope="write", created_by="t", permissions="documents:write"
+        )
+        assert client.get(url, headers={"authorization": f"Bearer {upload}"}).status_code == 403
+        assert client.get(url.replace(SUPPLIER, "123"), headers=a).status_code == 400
+        ctx.repository.record_sunat_check(
+            invoice_id=ids["F001-2"], result=SunatResult("1", "01", "00")
+        )
+        assert client.get(url, headers=b).json()["sunat"]["estado_ruc"] == "01"
+        ctx.repository.clear_sunat_status(ids["F001-2"])
+        assert client.get(url, headers=b).json()["sunat"] is None

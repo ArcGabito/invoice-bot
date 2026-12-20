@@ -1,0 +1,55 @@
+# Panel de administración
+
+El panel se sirve desde la misma aplicación FastAPI y la misma imagen que la bandeja de revisión. Usa la sesión de la aplicación, sin claves de API en el navegador ni recursos de terceros.
+
+## Primer acceso
+
+1. Prepara el despliegue en [VPS](despliegue-vps.md), [Azure](despliegue-azure.md) o [Kubernetes](despliegue-kubernetes.md). Genera un código aleatorio con `openssl rand -hex 32`, guárdalo en un gestor de secretos y proporciona el mismo valor a las réplicas de la API en `INVOICEBOT_BOOTSTRAP_TOKEN`. Aplica las migraciones.
+2. Abre `https://tu-dominio/admin`. En una base sin usuarios, el asistente `/setup` solicita el código, un usuario y una contraseña de al menos 12 caracteres. El proxy debe transmitir `X-Forwarded-Proto: https` y estar entre los proxies de confianza. La API rechaza el alta inicial por HTTP.
+3. Inicia sesión y retira el código del despliegue. El asistente se deshabilita cuando existe cualquier usuario, incluso inactivo, o cuando falta el código. Para recuperar la única cuenta desactivada usa la consola de mantenimiento y revisa los permisos antes de reactivarla.
+4. En **Empresas** registra el RUC y la razón social de cada adquirente. La asignación utiliza el RUC del cliente de cada comprobante. En **Usuarios** selecciona el rol y las empresas de cada persona.
+5. En **Servicios** comprueba la base de datos, la cola y el proveedor de IA. La comprobación de IA consulta la disponibilidad del modelo. Para medir la extracción, procesa un PDF sin XML.
+
+## Qué muestra cada sección
+
+| Sección | Uso |
+| --- | --- |
+| Resumen | Filtra por mes de recepción en UTC y empresa. Muestra comprobantes recibidos, pendientes, autorizados para pago y pagados. Incluye actividad diaria, estado de revisión, alertas y tiempos medianos. |
+| Revisión | Abre la bandeja de comprobantes con documentos, incidencias y correcciones. Los permisos se aplican en el servidor. |
+| Trabajos | Filtra por estado, cancela trabajos que aún no empezaron y reintenta fallidos o cancelados. Edita los horarios existentes, pausa o reactiva una tarea y consulta su próxima ejecución. |
+| Empresas | Lista de adquirentes y registro de empresas con su condición tributaria. |
+| Usuarios | Alta de cuentas locales, edición de rol y alcance por empresa, activación y desactivación. |
+| Servicios | Configuración efectiva de integraciones, prueba de conexión de IA y recuento de trabajos activos o terminados en las últimas 24 horas. |
+
+Las cifras de autorización y pago corresponden a los documentos recibidos en el periodo seleccionado. Los trabajos y servicios corresponden a toda la instalación. Si faltan tarifas de IA o mediciones de tiempo, el panel lo indica. La fecha de inicio de un trabajo se presenta en la zona horaria del navegador.
+
+**Subir archivos** acepta hasta 50 comprobantes por envío. Envía cada XML junto con su PDF para que se vinculen. Con Redis, el trabajo de escaneo puede terminar mientras el extractor sigue procesando documentos. Consulta **Trabajos** y actualiza el resumen al finalizar.
+
+## Accesos y operación
+
+- Solo una cuenta con rol `admin` y acceso a todas las empresas puede administrar usuarios. Un cambio de acceso revoca las sesiones de esa cuenta. El panel impide modificar tu propio acceso.
+- La contraseña de una nueva cuenta local se presenta una sola vez. En **Usuarios → Restablecer contraseña** puedes generar una nueva para otra cuenta local activa. La operación cierra todas sus sesiones. Para SSO, sigue la [guía de identidad y roles](seguridad-y-empresas.md).
+- Los cambios y las cargas usan la protección CSRF de la sesión. Los secretos de base de datos, Redis, correo y SUNAT se configuran fuera del navegador.
+- Antes de procesar documentos reales, verifica HTTPS, permisos por empresa, retención y restauración de copias, acceso privado a la IA y entregas de correo. Consulta la [guía de operación](operacion.md). Una prueba local no certifica disponibilidad ni cumplimiento tributario.
+
+## Programaciones
+
+El programador registra las tareas configuradas en su primera ejecución. En **Trabajos → Programaciones → Editar** elige una frecuencia habitual o una expresión cron de cinco campos. El horario se interpreta en `INVOICEBOT_TIMEZONE`. La siguiente ejecución se muestra en esa misma zona. La pausa evita nuevas ejecuciones y conserva el historial y los parámetros de la tarea. Los trabajos ya encolados se gestionan por separado.
+
+Al guardar, el horario pasa a ser manual en SQL y tiene prioridad sobre `INVOICEBOT_SCHEDULE_*`, incluso tras reiniciar. El programador debe seguir activo para ejecutarlo. En Azure elige el modo `queue`. El modo `cycle` sigue el horario del Job de Azure.
+
+## Prueba de Ollama
+
+Usa un equipo Linux con acceso autorizado al servicio privado de inferencia. En Compose puedes comprobar el modelo con `docker compose exec ollama ollama list` y desde **Servicios → Comprobar conexión de IA**.
+
+```bash
+export INVOICEBOT_OLLAMA_URL=http://ollama.red-interna:11434
+export INVOICEBOT_AI_PROVIDER=ollama
+export INVOICEBOT_OLLAMA_MODEL=qwen3.5:4b
+curl -fsS "$INVOICEBOT_OLLAMA_URL/api/tags"
+INVOICEBOT_TEST_OLLAMA_URL="$INVOICEBOT_OLLAMA_URL" \
+  INVOICEBOT_TEST_OLLAMA_MODEL="$INVOICEBOT_OLLAMA_MODEL" \
+  uv run pytest tests/integration/test_ollama.py -q
+```
+
+La prueba requiere la conexión `INVOICEBOT_TEST_DB_*` a un SQL Server de pruebas con permiso para crear y eliminar su propia base temporal. Genera una factura ficticia en PDF, comprueba los RUC, serie, número, IGV, total y la deduplicación. Sin `INVOICEBOT_TEST_OLLAMA_URL` la suite omite esa prueba. No expongas el puerto 11434 a Internet.

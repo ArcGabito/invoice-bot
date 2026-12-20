@@ -1,6 +1,6 @@
 # Despliegue manual en Azure Container Apps (API, workers, programador y migraciones).
 # Requiere una federación OIDC de GitHub con Microsoft Entra y estos secretos del
-# repositorio: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID y ANTHROPIC_API_KEY.
+# repositorio: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID y, para Claude, ANTHROPIC_API_KEY.
 # Guía: docs/despliegue-azure.md
 name: Deploy Azure
 
@@ -19,6 +19,14 @@ on:
         description: Etiqueta de la imagen en GHCR (latest o un SHA)
         required: true
         default: latest
+      ai_provider:
+        description: Proveedor de IA
+        type: choice
+        options: [anthropic, ollama]
+        default: anthropic
+      ollama_model:
+        description: Modelo para el servidor privado de Ollama
+        default: 'qwen3.5:4b'
 
 permissions:
   contents: read
@@ -28,32 +36,56 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     environment: production
+    env:
+      RG: ${{ inputs.resource_group }}
+      LOCATION: ${{ inputs.location }}
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      AI_PROVIDER: ${{ inputs.ai_provider }}
+      OLLAMA_URL: ${{ vars.INVOICEBOT_OLLAMA_URL }}
+      OLLAMA_MODEL: ${{ inputs.ollama_model }}
+      SUBNET_ID: ${{ vars.INVOICEBOT_INFRASTRUCTURE_SUBNET_ID }}
+      PUBLIC_URL: ${{ vars.INVOICEBOT_PUBLIC_URL }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: azure/login@v2
+      - uses: actions/checkout@v7
+      - name: Comprobar configuración de IA
+        env:
+          ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [[ "$AI_PROVIDER" == ollama ]]; then
+            [[ "$OLLAMA_URL" =~ ^https?://.+ && -n "$OLLAMA_MODEL" ]] || { echo "Configura INVOICEBOT_OLLAMA_URL y el modelo de Ollama"; exit 1; }
+          else
+            test -n "$ANTHROPIC_KEY" || { echo "Falta ANTHROPIC_API_KEY"; exit 1; }
+          fi
+      - uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Grupo de recursos
-        run: az group create -n "${{ inputs.resource_group }}" -l "${{ inputs.location }}" -o none
+        run: az group create -n "$RG" -l "$LOCATION" -o none
       - name: Plantilla Bicep
         id: bicep
+        env:
+          BOOTSTRAP_TOKEN: ${{ secrets.INVOICEBOT_BOOTSTRAP_TOKEN }}
+          ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
+          if [[ "$AI_PROVIDER" == ollama ]]; then ANTHROPIC_KEY=''; fi
           outputs=$(az deployment group create \
-            -g "${{ inputs.resource_group }}" \
+            -g "$RG" \
             -f deploy/azure/main.bicep \
             -p deploy/azure/main.parameters.json \
-            -p image=ghcr.io/arcgabito/invoice-bot:${{ inputs.image_tag }} \
-            -p anthropicApiKey="${{ secrets.ANTHROPIC_API_KEY }}" \
+            -p image="ghcr.io/arcgabito/invoice-bot:$IMAGE_TAG" \
+            -p aiProvider="$AI_PROVIDER" ollamaUrl="$OLLAMA_URL" ollamaModel="$OLLAMA_MODEL" \
+            -p infrastructureSubnetId="$SUBNET_ID" publicUrl="$PUBLIC_URL" \
+            -p anthropicApiKey="$ANTHROPIC_KEY" bootstrapToken="$BOOTSTRAP_TOKEN" \
             --query properties.outputs -o json)
-          echo "$outputs" | jq '{apiUrl, mode, migrateJob, schedulerJob, cycleJob}'
+          echo "$outputs" | jq '{apiUrl, adminUrl, mode, migrateJob, schedulerJob, cycleJob}'
           echo "migrate_job=$(echo "$outputs" | jq -r .migrateJob.value)" >> "$GITHUB_OUTPUT"
       # Las réplicas no migran (INVOICEBOT_AUTO_MIGRATE=false): la nueva revisión queda "no lista"
       # (/readyz) y la anterior sigue atendiendo hasta que este Job aplica las migraciones.
       - name: Migraciones
         run: |
-          rg="${{ inputs.resource_group }}"; job="${{ steps.bicep.outputs.migrate_job }}"
+          rg="$RG"; job="${{ steps.bicep.outputs.migrate_job }}"
           execution=$(az containerapp job start -n "$job" -g "$rg" --query name -o tsv)
           for _ in $(seq 1 90); do
             status=$(az containerapp job execution show -n "$job" -g "$rg" --job-execution-name "$execution" --query properties.status -o tsv)

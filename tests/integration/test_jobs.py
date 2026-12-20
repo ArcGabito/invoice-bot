@@ -243,16 +243,6 @@ def test_api_jobs_idempotency_events_and_metrics(context: AppContext):
 # --- Redis real ------------------------------------------------------------------------
 
 
-@pytest.fixture
-def redis_url() -> str:
-    url = os.environ.get("INVOICEBOT_TEST_REDIS_URL")
-    if not url:
-        if os.environ.get("INVOICEBOT_TEST_REDIS_REQUIRED") == "true":
-            pytest.fail("Falta INVOICEBOT_TEST_REDIS_URL")
-        pytest.skip("Sin Redis de pruebas: define INVOICEBOT_TEST_REDIS_URL")
-    return url
-
-
 @pytest.mark.redis
 def test_redis_worker_processes_queue_end_to_end(tmp_path: Path, db_env, clean_db, redis_url: str):
     from invoicebot.infrastructure.queue.redis_queue import RedisQueue, run_worker

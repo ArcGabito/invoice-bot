@@ -1,0 +1,37 @@
+{{- $commands := dict
+  "api" (list "serve")
+  "worker" (list "worker" "--queues" "ingest,sunat,default")
+  "extractor" (list "worker" "--queues" "extract")
+  "scheduler" (list "scheduler")
+-}}
+{{- range $role, $args := $commands }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $.Release.Name }}-{{ $role }}
+spec:
+  replicas: {{ index $.Values.replicas $role }}
+  selector:
+    matchLabels: &labels
+      app.kubernetes.io/instance: {{ $.Release.Name | quote }}
+      app.kubernetes.io/component: {{ $role }}
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      {{- include "invoicebot.pod" (dict "root" $ "role" $role "args" $args) | nindent 6 }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-api
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    app.kubernetes.io/component: api
+  ports:
+    - port: 80
+      targetPort: http

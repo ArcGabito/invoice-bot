@@ -1,15 +1,12 @@
 """Conexión con SQL Server (pyodbc + SQLAlchemy Core).
 
-Admite tres formas de autenticación:
+Autenticación en Linux:
 
 - ``sql``: usuario y contraseña de SQL Server (INVOICEBOT_DB_USER / _PASSWORD).
-- ``windows``: seguridad integrada (Trusted_Connection), p. ej. ``TUF-F16\\GABODB``
-  con la cuenta de Windows que ejecuta el bot o una cuenta de servicio (gMSA).
 - ``managed-identity``: identidad administrada de Azure (Container Apps, VM) contra
   Azure SQL Database, sin contraseñas.
 
-INVOICEBOT_DB_CONNECTION_STRING acepta una cadena ODBC completa o la de SSMS /
-ADO.NET (``Data Source=…;Integrated Security=True;…``), que se traduce a ODBC.
+INVOICEBOT_DB_CONNECTION_STRING acepta una cadena ODBC completa o ADO.NET.
 """
 
 from __future__ import annotations
@@ -130,7 +127,7 @@ def build_target(
             parts = {k: v for k, v in raw.items() if k != "driver"}
             driver = raw["driver"]
             if parts.get("trusted_connection", "").lower() == "yes":
-                auth = "windows"
+                auth = "integrated"
             elif parts.get("authentication", "").lower() == "activedirectorymsi":
                 auth = "managed-identity"
             elif "uid" in parts:
@@ -139,7 +136,7 @@ def build_target(
             driver = db.driver
             parts = _from_ado(raw)
             auth = (
-                "windows"
+                "integrated"
                 if parts.get("trusted_connection") == "yes"
                 else "managed-identity"
                 if parts.get("authentication") == "ActiveDirectoryMsi"
@@ -158,9 +155,7 @@ def build_target(
             "encrypt": "yes" if db.encrypt else "no",
             "trustservercertificate": "yes" if db.trust_server_certificate else "no",
         }
-        if auth == "windows":
-            parts["trusted_connection"] = "yes"
-        elif auth == "managed-identity":
+        if auth == "managed-identity":
             parts["authentication"] = "ActiveDirectoryMsi"
             if db.managed_identity_client_id:
                 parts["uid"] = db.managed_identity_client_id
@@ -179,7 +174,7 @@ def build_target(
                 )
                 raise ConfigError(
                     f"Falta el usuario o la contraseña de SQL Server ({which}), o usa "
-                    "INVOICEBOT_DB_AUTH=windows para la seguridad integrada de Windows"
+                    "INVOICEBOT_DB_AUTH=managed-identity en Azure"
                 )
             parts["uid"] = user
             parts["pwd"] = password

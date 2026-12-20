@@ -90,7 +90,7 @@ def _read_rows(path: Path) -> list[list[str]]:
     first = text.splitlines()[0] if text.strip() else ""
     delimiter = (
         "|"
-        if first.count("|") >= 3
+        if "|" in first
         else ("\t" if "\t" in first else (";" if first.count(";") > first.count(",") else ","))
     )
     return [
@@ -452,6 +452,7 @@ def set_supplier_status(
             status.perception_agent = perception_agent
         status.source, status.updated_at = source, utcnow()
         session.add(status)
+        session.flush()  # Incluye los valores por defecto al dar de alta al proveedor.
         return {
             "ruc": ruc,
             "good_taxpayer": status.good_taxpayer,

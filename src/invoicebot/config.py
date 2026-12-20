@@ -111,7 +111,7 @@ class DbConfig:
     server: str
     port: int | None
     name: str
-    #: sql | windows | managed-identity
+    #: sql | managed-identity
     auth: str
     user: str | None
     password_set: bool
@@ -119,8 +119,6 @@ class DbConfig:
     encrypt: bool
     trust_server_certificate: bool
     pool_size: int
-    #: Inicio de sesión de Windows (cuenta de servicio) al que `db init` da acceso.
-    windows_login: str | None
     #: La API y la CLI aplican las migraciones pendientes al arrancar. Con varias réplicas
     #: (Container Apps, Compose con --scale) conviene false y un `invoicebot db migrate` previo.
     auto_migrate: bool = True
@@ -207,7 +205,7 @@ class OidcConfig:
 
 @dataclass(frozen=True)
 class QueueConfig:
-    #: inline: en el mismo proceso (Windows, pruebas) · redis: Dramatiq + Redis (VPS, Azure)
+    #: inline: en el mismo proceso (pruebas) · redis: Dramatiq + Redis (VPS, Azure)
     backend: str
     #: La URL de Redis puede llevar contraseña: se lee del entorno al usarla.
     redis_url_set: bool
@@ -402,7 +400,11 @@ def load_config(
         tolerance_cents = 2
 
     db_user = r.text("INVOICEBOT_DB_USER")
-    db_auth_default = "sql" if db_user else "windows"
+    bootstrap = env.get("INVOICEBOT_BOOTSTRAP_TOKEN")
+    if bootstrap and not re.fullmatch(r"[!-~]{32,256}", bootstrap):
+        r.errors.append(
+            "INVOICEBOT_BOOTSTRAP_TOKEN requiere entre 32 y 256 caracteres ASCII sin espacios"
+        )
     db_server = r.text("INVOICEBOT_DB_SERVER", "localhost") or "localhost"
     db_port_raw = r.text("INVOICEBOT_DB_PORT")
     db_port: int | None
@@ -577,9 +579,7 @@ def load_config(
             name=overrides.get("db_name")
             or r.text("INVOICEBOT_DB_NAME", "invoicebot")
             or "invoicebot",
-            auth=r.choice(
-                "INVOICEBOT_DB_AUTH", db_auth_default, ("sql", "windows", "managed-identity")
-            ),
+            auth=r.choice("INVOICEBOT_DB_AUTH", "sql", ("sql", "managed-identity")),
             user=db_user,
             password_set=r.is_set("INVOICEBOT_DB_PASSWORD"),
             managed_identity_client_id=r.text(
@@ -588,7 +588,6 @@ def load_config(
             encrypt=r.flag("INVOICEBOT_DB_ENCRYPT", True),
             trust_server_certificate=r.flag("INVOICEBOT_DB_TRUST_CERT", False),
             pool_size=r.integer("INVOICEBOT_DB_POOL_MAX", 10, 1, 100),
-            windows_login=r.text("INVOICEBOT_DB_WINDOWS_LOGIN"),
             auto_migrate=r.flag("INVOICEBOT_AUTO_MIGRATE", True),
         ),
         export_dir=export_dir,
@@ -651,7 +650,7 @@ def load_config(
             job_max_attempts=r.integer("INVOICEBOT_JOB_MAX_ATTEMPTS", 5, 1, 50),
         ),
         # Con colas, el ciclo completo se reparte en tareas más pequeñas: por defecto se
-        # programan esas tareas y no el ciclo (que sigue disponible para Windows).
+        # programan esas tareas y el ciclo completo queda desactivado.
         schedule=ScheduleConfig(
             cycle=cron("INVOICEBOT_SCHEDULE_CYCLE", None),
             collect=cron("INVOICEBOT_SCHEDULE_COLLECT", f"*/{min(run_interval, 59)} * * * *"),
