@@ -21,7 +21,7 @@
 x-invoicebot: &invoicebot
   build: .
   image: ${INVOICEBOT_IMAGE:-ghcr.io/arcgabito/invoice-bot:latest}
-  env_file: .env
+  env_file: ${INVOICEBOT_COMPOSE_ENV:-.env}
   restart: unless-stopped
   volumes:
     - invoicebot-data:/data
@@ -34,6 +34,13 @@ x-invoicebot: &invoicebot
       condition: service_healthy
 
 x-invoicebot-env: &invoicebot-env
+  # El .env también sirve para desarrollo local. En la imagen siempre se publica 8000.
+  INVOICEBOT_SERVE_HOST: 0.0.0.0
+  INVOICEBOT_SERVE_PORT: '8000'
+  INVOICEBOT_UPLOAD_DIR: /data/inbox/api
+  MSSQL_SA_PASSWORD: ''
+  INVOICEBOT_DB_ADMIN_USER: ''
+  INVOICEBOT_DB_ADMIN_PASSWORD: ''
   INVOICEBOT_DB_SERVER: ${INVOICEBOT_DB_SERVER:-sqlserver}
   INVOICEBOT_BACKUP_DIR: /var/opt/mssql/backup
   INVOICEBOT_DATA_DIR: /data/app
@@ -62,6 +69,8 @@ services:
     environment:
       <<: *invoicebot-env
       INVOICEBOT_AUTO_MIGRATE: 'true'
+      INVOICEBOT_DB_ADMIN_USER: ${INVOICEBOT_DB_ADMIN_USER:-}
+      INVOICEBOT_DB_ADMIN_PASSWORD: ${INVOICEBOT_DB_ADMIN_PASSWORD:-}
 
   api:
     <<: *invoicebot

@@ -64,7 +64,7 @@ detraction_app = typer.Typer(
     help="Detracciones: pending · deposit · payment-file", no_args_is_help=True
 )
 taxpayer_app = typer.Typer(
-    help="Condición tributaria de proveedores: set · import-padron · retentions",
+    help="Condición tributaria de proveedores: show · set · import-padron · retentions",
     no_args_is_help=True,
 )
 app.add_typer(sire_app, name="sire")
@@ -1986,6 +1986,42 @@ def detractions_payment_file(
         output.write_text(content, encoding="ascii", newline="")
         out.line(f"Archivo {output} con {len(invoice_ids)} detracciones")
         out.data({"path": str(output), "invoices": invoice_ids})
+        return ExitCode.OK
+
+    _run(command)
+
+
+@taxpayer_app.command("show")
+def taxpayers_show(ruc: str) -> None:
+    """Consulta el último estado del RUC (24 horas) y los padrones locales."""
+
+    def command(ctx: AppContext, out: Out) -> int:
+        from invoicebot.application.taxpayers import supplier_status
+        from invoicebot.domain.sunat_status import DOMICILE_CONDITION, TAXPAYER_STATUS
+
+        ctx.ensure_schema()
+        status = supplier_status(ctx, ruc)
+        assert status is not None  # La CLI tiene acceso a todas las empresas.
+        out.line(f"RUC {status.ruc}")
+        if status.sunat:
+            code = status.sunat.estado_ruc or "sin dato"
+            address = status.sunat.cond_domi_ruc or "sin dato"
+            out.line(
+                f"  SUNAT ({status.sunat.checked_at.isoformat()}) "
+                f"{TAXPAYER_STATUS.get(code, code)} · {DOMICILE_CONDITION.get(address, address)}"
+            )
+        else:
+            out.line("  Sin verificación del RUC en las últimas 24 horas")
+        if status.padron:
+            row = status.padron
+            out.line(
+                f"  Buen contribuyente {row.good_taxpayer}, agente de retención "
+                f"{row.retention_agent}, agente de percepción {row.perception_agent} "
+                f"({row.source}, {row.updated_at.isoformat()})"
+            )
+        else:
+            out.line("  Sin datos de padrón local")
+        out.data(status.model_dump(mode="json"))
         return ExitCode.OK
 
     _run(command)

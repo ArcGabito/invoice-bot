@@ -93,6 +93,16 @@ class UserRepository:
     def list_users(self) -> list[Row]:
         return self._all(select(*_PUBLIC_COLUMNS).order_by(User.username))
 
+    def list_access(self) -> list[Row]:
+        users = self.list_users()
+        by_id = {u["id"]: u for u in users}
+        for user in users:
+            user["company_ids"] = []
+        for link in self._all(select(USER_COMPANIES)):
+            if link["user_id"] in by_id:
+                by_id[link["user_id"]]["company_ids"].append(link["company_id"])
+        return users
+
     def count_active(self) -> int:
         with self.db.begin() as conn:
             query = select(func.count()).select_from(User).where(User.active == True)  # noqa: E712
@@ -108,9 +118,10 @@ class UserRepository:
         email: str | None = None,
         auth_provider: str = "local",
         external_subject: str | None = None,
+        company_ids: list[int] | None = None,
     ) -> int:
         with self.db.begin() as conn:
-            return int(
+            user_id = int(
                 conn.execute(
                     insert(User)
                     .values(
@@ -121,10 +132,40 @@ class UserRepository:
                         email=_email(email),
                         auth_provider=auth_provider,
                         external_subject=external_subject,
+                        all_companies=company_ids is None,
                     )
                     .returning(User.id)
                 ).scalar_one()
             )
+            if company_ids:
+                conn.execute(
+                    insert(USER_COMPANIES),
+                    [{"user_id": user_id, "company_id": c} for c in company_ids],
+                )
+            return user_id
+
+    def update_access(
+        self, user_id: int, *, role: str, active: bool, company_ids: list[int] | None
+    ) -> None:
+        """Actualiza los permisos y cierra las sesiones en la misma transacción."""
+        with self.db.begin() as conn:
+            conn.execute(
+                update(User)
+                .where(User.id == user_id)
+                .values(
+                    role=role,
+                    active=active,
+                    all_companies=company_ids is None,
+                    updated_at=func.sysutcdatetime(),
+                )
+            )
+            conn.execute(delete(USER_COMPANIES).where(USER_COMPANIES.c.user_id == user_id))
+            if company_ids:
+                conn.execute(
+                    insert(USER_COMPANIES),
+                    [{"user_id": user_id, "company_id": c} for c in company_ids],
+                )
+            conn.execute(delete(ReviewSession).where(ReviewSession.user_id == user_id))
 
     def set_password(self, user_id: int, password_hash: str) -> None:
         with self.db.begin() as conn:

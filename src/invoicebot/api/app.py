@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from invoicebot import __version__
+from invoicebot.api import admin
 from invoicebot.api.security import (
     SAFE_METHODS,
     LoginThrottle,
@@ -53,6 +54,7 @@ from invoicebot.application import (
     purchasing,
     review,
     tax,
+    taxpayers,
 )
 from invoicebot.application.companies import add_company
 from invoicebot.application.exchange_rates import save_exchange_rates
@@ -121,6 +123,8 @@ class SecurityHeaders(BaseHTTPMiddleware):
         headers.setdefault("Referrer-Policy", "no-referrer")
         headers.setdefault("X-Frame-Options", "DENY")
         headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        if request.url.path.startswith(("/admin", "/api/v1/admin")):
+            headers["Cache-Control"] = "no-store"
         if request.url.path.startswith(("/docs", "/redoc")):
             return response  # Swagger UI usa recursos de su CDN.
         headers.setdefault(
@@ -352,6 +356,7 @@ def create_app(context: AppContext | None = None) -> FastAPI:
         ctx.logger.info("OpenTelemetry activo (OTEL_EXPORTER_OTLP_ENDPOINT)")
     app.state.run_thread = None
     app.add_middleware(SecurityHeaders)
+    app.include_router(admin.router)
     app.mount("/static", StaticFiles(directory=_HERE / "static"), name="static")
     templates = Jinja2Templates(directory=_HERE / "templates")
 
@@ -466,6 +471,24 @@ def create_app(context: AppContext | None = None) -> FastAPI:
             request,
             "review.html",
             {"version": __version__, "user": principal, "csrf": principal.csrf},
+        )
+
+    @app.get("/admin", include_in_schema=False, response_model=None)
+    def admin_page(request: Request) -> Response:
+        try:
+            principal = authenticate_request(request)
+        except HTTPException:
+            return RedirectResponse("/login?next=admin", status_code=303)
+        admin.require_admin(principal)
+        return templates.TemplateResponse(
+            request,
+            "admin.html",
+            {
+                "user": principal,
+                "roles": access.ROLE_LABELS,
+                "version": __version__,
+                "month": ctx.config.today()[:7],
+            },
         )
 
     @app.get("/login", include_in_schema=False, response_class=HTMLResponse)
@@ -1281,6 +1304,14 @@ def create_app(context: AppContext | None = None) -> FastAPI:
             "items": items,
             "total_cents": sum(i["retention_cents"] for i in items),
         }
+
+    @app.get("/api/v1/suppliers/{ruc}/tax-status", tags=["tributario"])
+    def get_supplier_status(ruc: str, _: Reader) -> taxpayers.TaxpayerStatus:
+        """Última verificación visible del RUC en 24 horas y condición tributaria local."""
+        result = taxpayers.supplier_status(ctx, ruc)
+        if result is None:
+            raise HTTPException(404, "Proveedor no encontrado")
+        return result
 
     @app.put("/api/v1/suppliers/{ruc}/tax-status", tags=["tributario"])
     def supplier_status(ruc: str, body: SupplierStatusBody, _: Reviewer) -> dict[str, Any]:

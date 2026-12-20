@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ user.csrf }}">
+  <title>Administración · InvoiceBot</title>
+  <link rel="stylesheet" href="/static/admin.css">
+  <script src="/static/admin.js" defer></script>
+</head>
+{% macro icon(name) -%}
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ name }}"/></svg>
+{%- endmacro %}
+<body data-user="{{ user.user_id }}">
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+  <defs>
+    <path id="i-invoice" d="M5 21V3h14v18l-3.5-2-3.5 2-3.5-2z M9 8h6M9 12h4"/>
+    <path id="i-home" d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/>
+    <path id="i-company" d="M2 21h20M4 21V4h10v17M14 10h6v11M8 8h2M8 12h2M8 16h2"/>
+    <path id="i-users" d="M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M16 4a3.5 3.5 0 0 1 0 7M18 14q4 1 4 7"/>
+    <path id="i-jobs" d="M2 12h5l3-9 4 18 3-9h5"/>
+    <path id="i-gear" d="M3 6h6m4 0h8M3 18h11m4 0h3M3 12h2m4 0h12M13 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M9 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/>
+    <path id="i-upload" d="M12 16V3m-6 6 6-6 6 6M3 15v5h18v-5"/>
+    <path id="i-refresh" d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/>
+    <path id="i-logout" d="M10 3H4v18h6m0-9h11m-5-5 5 5-5 5"/>
+    <path id="i-clock" d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2"/>
+    <path id="i-check" d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6"/>
+    <path id="i-card" d="M3 5h18v14H3z M3 10h18 M6 15h4"/>
+    <path id="i-plus" d="M12 4v16M4 12h16"/>
+    <path id="i-right" d="M5 12h14m-6-6 6 6-6 6"/>
+  </defs>
+</svg>
+<aside>
+  <div class="brand"><span>{{ icon('invoice') }}</span>InvoiceBot</div>
+  <nav aria-label="Administración">
+    <small>Operaciones</small>
+    <a href="#resumen">{{ icon('home') }}Resumen</a>
+    <a href="/">{{ icon('invoice') }}Revisión</a>
+    <a href="#trabajos">{{ icon('jobs') }}Trabajos</a>
+    <small>Administración</small>
+    <a href="#empresas">{{ icon('company') }}Empresas</a>
+    <a href="#usuarios">{{ icon('users') }}Usuarios</a>
+    <a href="#servicios">{{ icon('gear') }}Servicios</a>
+  </nav>
+  <div class="account">
+    <b>{{ user.display_name[0]|upper }}</b>
+    <div><strong>{{ user.display_name }}</strong><span>Administrador</span></div>
+    <button id="logout" title="Cerrar sesión" aria-label="Cerrar sesión">{{ icon('logout') }}</button>
+  </div>
+</aside>
+<main>
+  <header><div><span>Administración</span> / <strong id="crumb">Resumen</strong></div>
+    <button class="primary" data-open="upload">{{ icon('upload') }}Subir archivos</button>
+  </header>
+  <div class="content">
+    <div class="heading">
+      <h1 id="title">Resumen general</h1>
+      <div class="tools">
+        <select id="company" aria-label="Empresa"><option value="">Todas las empresas</option></select>
+        <input type="month" id="month" aria-label="Mes de recepción" value="{{ month }}" min="1900-01" max="9999-11">
+        <button id="reload" title="Actualizar" aria-label="Actualizar">{{ icon('refresh') }}</button>
+      </div>
+    </div>
+    <div id="error" role="alert" hidden></div>
+    <section id="resumen" hidden>
+      <div class="metrics">
+        {% for id,label,glyph in [('received','Recibidos','invoice'),('pending','Por revisar','clock'),('authorized','Autorizados','check'),('paid','Pagados','card')] %}
+        <article class="metric {{ id }}"><span>{{ icon(glyph) }}</span><div>{{ label }}<strong id="{{ id }}">—</strong></div></article>
+        {% endfor %}
+      </div>
+      <div class="grid">
+        <article>
+          <h2>Actividad diaria</h2>
+          <div class="legend"><span class="blue">Recibidos</span><span class="teal">Sin intervención</span></div>
+          <div id="chart"></div>
+          <div id="chart-detail">Selecciona un día para ver los totales.</div>
+        </article>
+        <article>
+          <h2>Estado de revisión</h2>
+          <div class="ring">
+            <svg viewBox="0 0 120 120" id="ring" aria-hidden="true"></svg>
+            <div><strong id="total">—</strong>Comprobantes</div>
+          </div>
+          <div id="breakdown"></div>
+        </article>
+      </div>
+      <div class="grid lower">
+        <article><div class="row"><h2>Trabajos recientes</h2><a href="#trabajos">Ver todos {{ icon('right') }}</a></div>
+          <p>Últimos cinco trabajos de toda la instalación.</p>
+          <div id="recent" class="scroll"></div>
+        </article>
+        <article><h2>Rendimiento</h2><div id="performance"></div></article>
+      </div>
+    </section>
+    <section id="trabajos" hidden>
+      <article><div class="row"><h2>Historial de la instalación</h2><select id="job-filter" aria-label="Estado del trabajo"><option value="">Todos los estados</option></select></div>
+        <div class="scroll" id="jobs"></div>
+        <div class="pager"><button id="prev">Anterior</button><span id="page"></span><button id="next">Siguiente</button></div>
+      </article>
+      <article><h2>Programaciones</h2><div id="schedules" class="scroll"></div></article>
+    </section>
+    <section id="empresas" hidden>
+      <article><div class="row"><h2>Empresas receptoras</h2><button class="primary" data-open="new-company">{{ icon('plus') }}Nueva empresa</button></div>
+        <div class="scroll" id="companies"></div></article>
+    </section>
+    <section id="usuarios" hidden>
+      <article><div class="row"><h2>Acceso al sistema</h2><button class="primary" id="new-user">{{ icon('plus') }}Nuevo usuario</button></div>
+        <div class="scroll" id="users"></div></article>
+    </section>
+    <section id="servicios" hidden>
+      <div class="grid">
+        <article><h2>Estado de los servicios</h2><div id="services"></div>
+          <button id="check-ai">Comprobar conexión de IA</button>
+        </article>
+        <article><h2>Colas de trabajo</h2><div id="counts"></div><p>Incluye los trabajos activos y los finalizados en las últimas 24 horas.</p></article>
+      </div>
+    </section>
+    <footer><span id="updated" role="status"></span><span>InvoiceBot v{{ version }}</span></footer>
+  </div>
+</main>
+{% macro modal(id,title,submit) %}
+<dialog id="{{ id }}" aria-labelledby="{{ id }}-title">
+  <form>
+    <h2 id="{{ id }}-title">{{ title }}</h2>
+    {{ caller() }}
+    <p class="form-error" role="alert"></p>
+    <div class="actions"><button type="button" data-close>Cancelar</button><button class="primary">{{ submit }}</button></div>
+  </form>
+</dialog>
+{% endmacro %}
+{% call modal("new-company","Nueva empresa","Crear empresa") %}
+  <label>Razón social<input required name="name" maxlength="150"></label>
+  <label>RUC<input required name="ruc" pattern="[0-9]{11}" inputmode="numeric" maxlength="11"></label>
+  <label><input type="checkbox" name="retention_agent">Agente de retención</label>
+  <label><input type="checkbox" name="good_taxpayer">Buen contribuyente</label>
+{% endcall %}
+{% call modal("upload","Subir comprobantes","Procesar") %}
+  <label>XML, PDF, PNG o JPEG<input type="file" name="files" required multiple accept=".xml,.pdf,.jpg,.jpeg,.png"></label>
+  <p>Hasta 50 archivos. La empresa se identifica con el RUC del adquirente.</p>
+{% endcall %}
+{% call modal("access","Nuevo usuario","Guardar") %}
+  <label>Usuario<input name="username" required minlength="2" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9._\-]+"></label>
+  <label>Nombre completo<input name="display_name" required maxlength="100"></label>
+  <label>Rol<select name="role">{% for value,label in roles.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+  <label><input type="checkbox" name="all">Acceso a todas las empresas</label>
+  <fieldset><legend>Empresas autorizadas</legend><div id="scope"></div></fieldset>
+  <label><input type="checkbox" name="active">Cuenta activa</label>
+{% endcall %}
+<dialog id="password"><h2>Usuario creado</h2><p>Comparte esta contraseña por un canal seguro. Solo se muestra una vez.</p>
+  <code id="secret"></code><button data-close class="primary">Cerrar</button>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

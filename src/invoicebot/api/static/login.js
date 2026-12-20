@@ -14,7 +14,7 @@ document.getElementById('login-form').addEventListener('submit', async (event) =
       credentials: 'same-origin',
     });
     if (res.ok) {
-      window.location.assign('/');
+      window.location.assign(new URLSearchParams(location.search).get('next') === 'admin' ? '/admin' : '/');
       return;
     }
     const data = await res.json().catch(() => ({}));

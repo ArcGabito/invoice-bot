@@ -84,9 +84,8 @@ def add_user(
         password_hash=hash_password(secret),
         role=_check_role(role),
         email=email,
+        company_ids=company_ids,
     )
-    if company_ids is not None:
-        users.set_companies(user_id, company_ids)
     user = users.get_by_id(user_id)
     assert user is not None
     return UserWithPassword(user, secret, generated)

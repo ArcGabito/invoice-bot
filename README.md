@@ -1,6 +1,6 @@
 # InvoiceBot
 
-![Wallpaper](https://media.gabito.dev/imagenes/1793201727477-invoice-bot-wallpaper.png)
+![Wallpaper](docs/WALLPAPER.png)
 
 **Bot RPA de comprobantes de pago peruanos** en Python, con API REST (FastAPI), SQL Server y colas en Redis.
 
@@ -97,7 +97,13 @@ invoicebot scan ./facturas
 invoicebot serve --open                  # API + pantalla de revisión en http://127.0.0.1:4317
 ```
 
-Proveedores de IA: `anthropic` (Claude, `claude-opus-5-5` por defecto, con salida estructurada validada y respaldo del servidor si el modelo rechaza un documento), `ollama` (local: los documentos no salen del equipo) o `mock` (expresiones regulares, sin coste, para probar el flujo).
+Proveedores de IA: `anthropic` (Claude, `claude-opus-5-5` por defecto, con salida estructurada validada y respaldo del servidor si el modelo rechaza un documento), `ollama` (el texto se envía al servidor Ollama configurado) o `mock` (expresiones regulares, sin coste, para probar el flujo).
+
+## Panel de administración
+
+Abre **Administración** en la bandeja de revisión o entra en `/admin` con una cuenta administradora de todas las empresas. El panel permite subir comprobantes, consultar indicadores por empresa y mes, gestionar usuarios y roles, registrar empresas, supervisar trabajos y comprobar la conexión de IA. Se incluye en la imagen de la API.
+
+Consulta la [guía de administración y prueba de Ollama en Windows](docs/administracion.md) para el primer acceso y las pruebas con un PDF sintético.
 
 ## Despliegue
 
@@ -125,6 +131,7 @@ La imagen (`Dockerfile`, construida con uv) incluye ODBC 18 y Tesseract con espa
 | `invoicebot export --month 2026-10 --xlsx` | Exporta a Excel o CSV ([formato](docs/csv-format.md)). |
 | `invoicebot retry --failed` · `retry --pending` | Reintentos y recuperación de ejecuciones interrumpidas. |
 | `invoicebot verify-sunat [--month] [--force]` | Consulta integrada de SUNAT. |
+| `invoicebot taxpayers show <ruc>` | [Estado reciente del RUC y padrones locales](docs/cumplimiento-tributario.md#consulta-de-ruc-y-padrones). |
 | `invoicebot fx set 15/10/2026 3.750` · `fx fetch` · `fx import tc.csv` · `fx list` | Tipo de cambio. |
 | `invoicebot mail check` · `mail fetch` · `mail list` · `mail login` | Correo ([modo empresa](docs/correo-empresa.md)). |
 | `invoicebot user add [--role] [--email] [--company RUC]` · `list` · `set-role` · `companies` · `email` · `reset-password` · `disable` · `enable` | Usuarios, roles y empresas que ven. |
@@ -160,6 +167,7 @@ Documentación interactiva en `/docs` (OpenAPI). Autenticación:
 | `GET /api/v1/exports?month=&format=xlsx` | Excel o CSV. |
 | `GET/POST /api/v1/fx` | Tipos de cambio. |
 | `POST /api/v1/sunat/verify` | Verificación en SUNAT. |
+| `GET /api/v1/suppliers/{ruc}/tax-status` | Estado del RUC en las últimas 24 horas y condición tributaria local. |
 | `GET/POST /api/v1/runs` | Historial y lanzamiento de ciclos (el candado de SQL Server evita dos a la vez). |
 | `GET /api/v1/tasks` · `GET/POST /api/v1/jobs` · `GET /api/v1/jobs/{id}` · `/events` (SSE) · `POST …/retry` · `…/cancel` | Trabajos en cola y su progreso en vivo. |
 | `GET /api/v1/schedules` | Programaciones y su próxima ejecución. |

@@ -36,6 +36,7 @@ ANTHROPIC_API_KEY=sk-ant-...
 REDIS_PASSWORD=una-clave-larga-y-aleatoria
 # SQL Server en el mismo VPS (perfil sql)
 MSSQL_SA_PASSWORD=Una-Clave-Larga-2026!
+INVOICEBOT_DB_SERVER=sqlserver
 INVOICEBOT_DB_AUTH=sql
 INVOICEBOT_DB_USER=invoicebot_app
 INVOICEBOT_DB_PASSWORD=Otra-Clave-Larga-2026!
@@ -44,23 +45,36 @@ INVOICEBOT_DB_ADMIN_USER=sa            # solo para `db init`; bórralo después
 INVOICEBOT_DB_ADMIN_PASSWORD=Una-Clave-Larga-2026!
 # HTTPS (perfil proxy)
 INVOICEBOT_DOMAIN=facturas.empresa.pe
+INVOICEBOT_PUBLIC_URL=https://facturas.empresa.pe
 INVOICEBOT_SERVE_COOKIE_SECURE=true
 # Excel del mes cada mañana
 INVOICEBOT_RUN_EXPORT=xlsx
 ```
 
-Arranque:
+Para usar la versión del código local antes de publicarla, define `INVOICEBOT_IMAGE=invoicebot:local` en `.env` y ejecuta `docker compose build api`. Todos los procesos usan esa imagen. En un VPS con registro de imágenes, selecciona una etiqueta publicada y verificada.
+
+Para usar Ollama, sustituye la configuración de Anthropic en `.env` por los valores de tu servicio privado. Comprueba que la URL sea accesible desde los contenedores de API y extracción. `127.0.0.1` dentro de cada contenedor corresponde al propio contenedor.
+
+```dotenv
+INVOICEBOT_AI_PROVIDER=ollama
+INVOICEBOT_OLLAMA_URL=http://ollama.red-interna:11434
+INVOICEBOT_OLLAMA_MODEL=qwen3.5:4b
+INVOICEBOT_OLLAMA_THINK=false
+```
+
+## Arranque inicial
 
 ```bash
-docker compose --profile sql up -d sqlserver redis
+docker compose --profile sql up -d --wait sqlserver redis
 docker compose run --rm migrate db init
+# Retira INVOICEBOT_DB_ADMIN_USER y _PASSWORD del .env tras la inicialización.
 docker compose run --rm api user add admin --name "Administrador"   # anota la contraseña
 docker compose run --rm api apikey create email-bot --scope write  # si otro sistema enviará documentos
 docker compose --profile sql --profile proxy up -d
 docker compose logs -f worker extractor scheduler
 ```
 
-Abre `https://facturas.empresa.pe/`. El DNS del dominio debe apuntar al VPS y los puertos 80 y 443 deben estar abiertos. Redis y SQL Server no publican puertos fuera del VPS.
+Abre el [panel de administración](administracion.md) en `https://facturas.empresa.pe/admin`. La bandeja de revisión está en `/`. Verifica `/readyz` y procesa un lote de prueba antes de conectar el correo corporativo. El DNS del dominio debe apuntar al VPS y los puertos 80 y 443 deben estar abiertos. Redis y SQL Server no publican puertos fuera del VPS.
 
 ## Escalar
 

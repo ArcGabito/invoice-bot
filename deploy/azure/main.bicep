@@ -85,6 +85,17 @@ param anthropicApiKey string = ''
 @allowed(['anthropic', 'ollama', 'mock'])
 param aiProvider string = 'anthropic'
 
+@description('URL de Ollama accesible desde Container Apps por red privada.')
+param ollamaUrl string = ''
+
+param ollamaModel string = 'qwen3.5:4b'
+
+@description('URL pública para enlaces de aprobación y del portal. Vacía usa el dominio de la API.')
+param publicUrl string = ''
+
+@description('Id de una subred de infraestructura para conectar el entorno a la red privada de la empresa.')
+param infrastructureSubnetId string = ''
+
 @description('Variables adicionales (correo, SUNAT, exportación…) como [{name, value}].')
 param extraEnv array = []
 
@@ -214,6 +225,10 @@ resource environmentResource 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: '${name}-env'
   location: location
   properties: {
+    vnetConfiguration: empty(infrastructureSubnetId) ? null : {
+      infrastructureSubnetId: infrastructureSubnetId
+      internal: false
+    }
     appLogsConfiguration: {
       destination: 'log-analytics'
       logAnalyticsConfiguration: {
@@ -246,7 +261,7 @@ var registries = empty(registryServer) ? [] : [
 ]
 
 var baseSecrets = concat(
-  empty(anthropicApiKey) ? [] : [{ name: 'anthropic-api-key', value: anthropicApiKey }],
+  aiProvider == 'anthropic' && !empty(anthropicApiKey) ? [{ name: 'anthropic-api-key', value: anthropicApiKey }] : [],
   empty(registryServer) ? [] : [{ name: 'registry-password', value: registryPassword }],
   queueMode ? [{ name: 'redis-url', value: effectiveRedisUrl }] : [],
   useManagedRedis ? [{ name: 'redis-password', value: redisPassword }] : [],
@@ -260,12 +275,17 @@ var env = concat(
     { name: 'INVOICEBOT_DB_AUTH', value: 'managed-identity' }
     { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
     { name: 'INVOICEBOT_AI_PROVIDER', value: aiProvider }
+    { name: 'INVOICEBOT_PUBLIC_URL', value: empty(publicUrl) ? 'https://${name}-api.${environmentResource.properties.defaultDomain}' : publicUrl }
     // Un ciclo con facturas observadas es normal: no se marca la ejecución del Job como fallida.
     { name: 'INVOICEBOT_RUN_PARTIAL_EXIT_CODE', value: '0' }
     { name: 'INVOICEBOT_SERVE_COOKIE_SECURE', value: 'true' }
     { name: 'INVOICEBOT_LOG_FORMAT', value: 'json' }
   ],
-  empty(anthropicApiKey) ? [] : [{ name: 'ANTHROPIC_API_KEY', secretRef: 'anthropic-api-key' }],
+  aiProvider == 'anthropic' && !empty(anthropicApiKey) ? [{ name: 'ANTHROPIC_API_KEY', secretRef: 'anthropic-api-key' }] : [],
+  aiProvider == 'ollama' ? [
+    { name: 'INVOICEBOT_OLLAMA_URL', value: ollamaUrl }
+    { name: 'INVOICEBOT_OLLAMA_MODEL', value: ollamaModel }
+  ] : [],
   queueMode
     ? [
         { name: 'INVOICEBOT_QUEUE_BACKEND', value: 'redis' }
@@ -451,7 +471,7 @@ resource migrate 'Microsoft.App/jobs@2024-03-01' = {
           name: 'migrate'
           image: image
           args: ['db', 'migrate']
-          env: concat(env, [{ name: 'INVOICEBOT_AUTO_MIGRATE', value: 'true' }])
+          env: concat(filter(env, item => item.name != 'INVOICEBOT_AUTO_MIGRATE'), [{ name: 'INVOICEBOT_AUTO_MIGRATE', value: 'true' }])
           resources: { cpu: json('0.5'), memory: '1Gi' }
           volumeMounts: volumeMounts
         }
@@ -500,6 +520,7 @@ resource cycle 'Microsoft.App/jobs@2024-03-01' = if (!queueMode) {
 }
 
 output apiUrl string = 'https://${api.properties.configuration.ingress.fqdn}'
+output adminUrl string = 'https://${api.properties.configuration.ingress.fqdn}/admin'
 output mode string = mode
 output migrateJob string = migrate.name
 output schedulerJob string = queueMode ? scheduler.name : ''

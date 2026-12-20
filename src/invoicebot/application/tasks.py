@@ -8,6 +8,7 @@
 | ``documents.retry`` | ingest | Reencola los documentos fallidos por errores temporales |
 | ``fx.fetch`` | sunat | Descarga el tipo de cambio del día |
 | ``sunat.verify`` | sunat | Verifica en SUNAT los comprobantes pendientes |
+| ``sunat.ruc_status`` | sunat | Prepara la caché del RUC y los padrones locales |
 | ``exports.monthly`` | default | Exporta el mes actual y el anterior |
 | ``db.backup`` | default | Copia de seguridad (si toca) |
 | ``jobs.purge`` | default | Borra los trabajos terminados antiguos |
@@ -188,6 +189,19 @@ def verify(ctx: AppContext, payload: dict[str, Any]) -> dict[str, Any]:
         limit=payload.get("limit"),
     )
     return summary.as_dict()
+
+
+@registry.task("sunat.ruc_status", queue="sunat", description="Prepara la caché de un proveedor")
+def ruc_status(ctx: AppContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from invoicebot.application.taxpayers import supplier_status
+    from invoicebot.errors import UserError
+
+    try:
+        supplier_status(ctx, str(payload.get("ruc") or ""))
+    except UserError as error:
+        raise PermanentJobError(str(error)) from error
+    # El historial de trabajos es compartido. La ficha se consulta con permisos de lectura.
+    return {"processed": True}
 
 
 @registry.task("exports.monthly", queue="default", description="Exporta a CSV o Excel")

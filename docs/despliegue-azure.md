@@ -41,17 +41,30 @@ az containerapp job start -g rg-invoicebot -n invoicebot-migrate   # crea el esq
 
 La salida muestra `apiUrl` (HTTPS con certificado administrado). Las réplicas no migran el esquema (`INVOICEBOT_AUTO_MIGRATE=false`): mientras falte, `/readyz` responde 503 y la revisión anterior sigue atendiendo.
 
-Crea el primer usuario de la pantalla de revisión con una ejecución manual del Job de migraciones:
+Tras la migración, abre una consola privada en una réplica de la API y crea el primer administrador. Guarda la contraseña generada en un gestor de contraseñas. Evita imprimirla en los registros de un Job.
 
 ```bash
-az containerapp job start -g rg-invoicebot -n invoicebot-migrate \
-  --image ghcr.io/arcgabito/invoice-bot:latest \
-  --command invoicebot --args "user,add,admin,--name,Administrador"
-az containerapp job execution list -g rg-invoicebot -n invoicebot-migrate -o table
-# La contraseña generada aparece en los logs de esa ejecución (Log Analytics).
+az containerapp exec -g rg-invoicebot -n invoicebot-api --command /bin/sh
+# Dentro del contenedor
+invoicebot user add admin --name "Administrador" --role admin
+exit
 ```
 
-Y una clave de API para otros sistemas (email-bot, ERP, Power Automate): `invoicebot apikey create email-bot --scope write`.
+Abre la salida `adminUrl` del despliegue para entrar al [panel](administracion.md). Para un dominio propio, establece `publicUrl` con su URL HTTPS para que los enlaces de aprobación y del portal usen ese dominio.
+
+## Ollama desde Azure
+
+Para un servidor de inferencia privado, configura conectividad y DNS entre el entorno de Container Apps y el servidor. En un entorno nuevo puedes indicar la subred de infraestructura preparada para Container Apps. La plantilla no crea la VPN, el servidor de IA ni los registros DNS. La IP local de Windows en WSL no proporciona una ruta desde Azure.
+
+```bash
+az deployment group create -g rg-invoicebot \
+  -f deploy/azure/main.bicep -p deploy/azure/main.parameters.json \
+  -p image="ghcr.io/arcgabito/invoice-bot:$IMAGE_TAG" \
+  -p aiProvider=ollama ollamaUrl="$INVOICEBOT_OLLAMA_URL" ollamaModel=qwen3.5:4b \
+  -p infrastructureSubnetId="$INVOICEBOT_INFRASTRUCTURE_SUBNET_ID"
+```
+
+Usa una imagen publicada que contenga el panel. Ejecuta el Job de migraciones y prueba la carga de un PDF sintético en **Administración → Servicios** y **Subir archivos**. Para GitHub Actions, selecciona `ollama` en `ai_provider` y define las variables de entorno de GitHub `INVOICEBOT_OLLAMA_URL` y, cuando corresponda, `INVOICEBOT_INFRASTRUCTURE_SUBNET_ID` e `INVOICEBOT_PUBLIC_URL`. Con este proveedor el workflow no envía la clave de Anthropic al despliegue.
 
 ## Configuración
 
@@ -86,7 +99,7 @@ Para un SQL Server con usuario y contraseña, pasa `INVOICEBOT_DB_AUTH=sql` e `I
 
 ## Despliegue desde GitHub Actions
 
-`.github/workflows/deploy-azure.yml` (manual, *Run workflow*) despliega el Bicep y luego ejecuta el Job `migrate` y espera a que termine. Usa una federación OIDC: crea una aplicación en Entra con una credencial federada para `repo:ArcGabito/invoice-bot:environment:production`, dale el rol *Contributor* en el grupo de recursos y guarda `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` y `ANTHROPIC_API_KEY` como secretos del entorno `production`.
+`.github/workflows/deploy-azure.yml` (manual, *Run workflow*) despliega el Bicep y luego ejecuta el Job `migrate` y espera a que termine. Usa una federación OIDC: crea una aplicación en Entra con una credencial federada para `repo:ArcGabito/invoice-bot:environment:production`, dale el rol *Contributor* en el grupo de recursos y guarda `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` y `AZURE_SUBSCRIPTION_ID` como secretos del entorno `production`. Para Claude añade `ANTHROPIC_API_KEY`.
 
 ## Operación
 

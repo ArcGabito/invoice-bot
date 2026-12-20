@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 import statistics
+from collections import Counter
 from contextlib import suppress
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -302,7 +303,19 @@ def kpis(
     """Indicadores del mes (por fecha de recepción) a partir de `v_invoice_lifecycle`."""
     start, end = month_range(month)
     view = V_INVOICE_LIFECYCLE.c
-    query = select(V_INVOICE_LIFECYCLE).where(
+    query = select(
+        view.received_at,
+        view.authorized_at,
+        view.last_payment_on,
+        view.data_source,
+        view.payment_status,
+        view.review_status,
+        view.validation_status,
+        view.straight_through,
+        view.sunat_status,
+        view.input_tokens,
+        view.output_tokens,
+    ).where(
         view.received_at >= datetime.combine(start, datetime.min.time()),
         view.received_at < datetime.combine(end, datetime.min.time()),
     )
@@ -310,9 +323,10 @@ def kpis(
         query = query.where(view.company_id.in_(company_ids or (-1,)))
     with ctx.db.connect() as conn:
         rows = [dict(r) for r in conn.execute(query).mappings()]
-        suppliers = conn.execute(
-            select(func.count(func.distinct(Invoice.supplier_ruc)))
-        ).scalar_one()
+        supplier_query = select(func.count(func.distinct(Invoice.supplier_ruc)))
+        if company_ids is not None:
+            supplier_query = supplier_query.where(Invoice.company_id.in_(company_ids))
+        suppliers = conn.execute(supplier_query).scalar_one()
     env = ctx.config.env
     price_in = float(env.get("INVOICEBOT_AI_PRICE_INPUT_PER_MTOK") or 0)
     price_out = float(env.get("INVOICEBOT_AI_PRICE_OUTPUT_PER_MTOK") or 0)
@@ -329,8 +343,16 @@ def kpis(
     tokens_in = sum(int(r["input_tokens"] or 0) for r in rows)
     tokens_out = sum(int(r["output_tokens"] or 0) for r in rows)
     ai_cost = tokens_in / 1e6 * price_in + tokens_out / 1e6 * price_out
+    daily = Counter(r["received_at"].day for r in rows)
+    automated = Counter(r["received_at"].day for r in rows if r["straight_through"])
     return {
         "month": month,
+        "daily": [
+            {"day": day, "received": daily[day], "straight_through": automated[day]}
+            for day in range(1, (end - start).days + 1)
+        ],
+        "review": dict(Counter(r["review_status"] for r in rows)),
+        "validation": dict(Counter(r["validation_status"] for r in rows)),
         "received": len(rows),
         "from_xml": sum(1 for r in rows if r["data_source"] == "xml"),
         "authorized": len(authorized),

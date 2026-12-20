@@ -29,6 +29,32 @@ La lectura usa los **encabezados** de la exportación (RUC del proveedor, tipo, 
 
 La tarea `sunat.reverify` (día 3 de cada mes a las 7:00, `INVOICEBOT_SCHEDULE_REVERIFY`) vuelve a consultar en SUNAT todos los comprobantes del mes anterior: detecta los anulados después de recibidos y los RUC que pasaron a no habido.
 
+## Consulta de RUC y padrones
+
+El comando `taxpayers show` muestra la ficha de un proveedor en texto o JSON.
+
+```bash
+invoicebot taxpayers show 20100047218
+invoicebot --json taxpayers show 20100047218
+```
+
+La API ofrece la misma ficha en `GET /api/v1/suppliers/{ruc}/tax-status` con el permiso `invoices:read`. Si la clave o la persona está limitada a ciertas empresas, solo se consideran sus comprobantes. Si ninguno corresponde al proveedor, la API devuelve `404`.
+
+| Campo | Procedencia y vigencia |
+| --- | --- |
+| `sunat` | Estado del RUC, condición de domicilio y fecha UTC de la última verificación exitosa visible. Vale `null` si faltan datos o han pasado 24 horas. |
+| `padron` | Condición de buen contribuyente y de agente de retención o percepción, con origen y fecha UTC de la última actualización local. Vale `null` si aún no hay registro. |
+
+La consulta usa datos ya guardados. Para actualizarlos, usa `invoicebot verify-sunat --force --month AAAA-MM` con las credenciales de SUNAT configuradas y carga los padrones con `invoicebot taxpayers import-padron` o `invoicebot taxpayers set`. Cada comprobante se verifica de manera individual. Las retenciones y los pagos se calculan con los registros de SQL Server.
+
+Con `INVOICEBOT_REDIS_URL`, la primera lectura guarda la ficha en Redis durante un máximo de 24 horas, sin extender la vigencia del dato de SUNAT. SQL Server determina en cada lectura qué verificación es visible y qué versión del padrón corresponde. Si Redis falla o la ficha está dañada, la consulta lee los datos de SQL Server. Usa un `INVOICEBOT_QUEUE_NAMESPACE` distinto para cada instalación que comparta Redis.
+
+También puedes preparar la caché de un RUC desde la cola `sunat`. El resultado del trabajo omite los datos del proveedor.
+
+```bash
+invoicebot enqueue sunat.ruc_status --payload '{"ruc":"20100047218"}'
+```
+
 ## Detracciones (SPOT)
 
 ```bash

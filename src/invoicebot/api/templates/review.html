@@ -10,6 +10,9 @@
 <body>
   <header class="topbar">
     <strong>InvoiceBot</strong>
+    {% if user.can("admin") and user.company_ids is none %}
+    <a class="button" href="/admin">Administración</a>
+    {% endif %}
     <nav class="tabs" id="tabs">
       <button data-view="pending" class="active">Por revisar <span data-count="pending"></span></button>
       <button data-view="approved">Aprobadas <span data-count="approved"></span></button>
