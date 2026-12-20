@@ -97,7 +97,7 @@
         <div class="scroll" id="jobs"></div>
         <div class="pager"><button id="prev">Anterior</button><span id="page"></span><button id="next">Siguiente</button></div>
       </article>
-      <article><h2>Programaciones</h2><div id="schedules" class="scroll"></div></article>
+      <article><h2>Programaciones</h2><p>Horarios y próximas ejecuciones en {{ timezone }}. Los cambios se aplican a todas las empresas.</p><div id="schedules" data-timezone="{{ timezone }}" class="scroll"></div></article>
     </section>
     <section id="empresas" hidden>
       <article><div class="row"><h2>Empresas receptoras</h2><button class="primary" data-open="new-company">{{ icon('plus') }}Nueva empresa</button></div>
@@ -128,6 +128,18 @@
   </form>
 </dialog>
 {% endmacro %}
+{% call modal("schedule","Editar horario","Guardar horario") %}
+  <label>Frecuencia<select name="preset">
+    <option value="*/15 * * * *">Cada 15 minutos</option>
+    <option value="0 * * * *">Cada hora en punto</option>
+    <option value="0 6 * * *">Todos los días a las 06:00</option>
+    <option value="0 8 * * 1-5">Lunes a viernes a las 08:00</option>
+    <option value="">Personalizada</option>
+  </select></label>
+  <label>Cron · {{ timezone }}<input name="cron" required maxlength="100" aria-describedby="cron-help"></label>
+  <p id="cron-help">Minuto, hora, día, mes y día de semana. Al guardar, este horario sustituye la configuración del despliegue y se conserva al reiniciar.</p>
+  <label><input type="checkbox" name="enabled">Programación activa</label>
+{% endcall %}
 {% call modal("new-company","Nueva empresa","Crear empresa") %}
   <label>Razón social<input required name="name" maxlength="150"></label>
   <label>RUC<input required name="ruc" pattern="[0-9]{11}" inputmode="numeric" maxlength="11"></label>
@@ -146,7 +158,7 @@
   <fieldset><legend>Empresas autorizadas</legend><div id="scope"></div></fieldset>
   <label><input type="checkbox" name="active">Cuenta activa</label>
 {% endcall %}
-<dialog id="password"><h2>Usuario creado</h2><p>Comparte esta contraseña por un canal seguro. Solo se muestra una vez.</p>
+<dialog id="password"><h2>Nueva contraseña</h2><p>Comparte esta contraseña por un canal seguro. Solo se muestra una vez.</p>
   <code id="secret"></code><button data-close class="primary">Cerrar</button>
 </dialog>
 <div id="toast" role="status" hidden></div>

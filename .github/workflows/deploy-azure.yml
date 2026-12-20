@@ -66,6 +66,7 @@ jobs:
       - name: Plantilla Bicep
         id: bicep
         env:
+          BOOTSTRAP_TOKEN: ${{ secrets.INVOICEBOT_BOOTSTRAP_TOKEN }}
           ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           if [[ "$AI_PROVIDER" == ollama ]]; then ANTHROPIC_KEY=''; fi
@@ -76,7 +77,7 @@ jobs:
             -p image="ghcr.io/arcgabito/invoice-bot:$IMAGE_TAG" \
             -p aiProvider="$AI_PROVIDER" ollamaUrl="$OLLAMA_URL" ollamaModel="$OLLAMA_MODEL" \
             -p infrastructureSubnetId="$SUBNET_ID" publicUrl="$PUBLIC_URL" \
-            -p anthropicApiKey="$ANTHROPIC_KEY" \
+            -p anthropicApiKey="$ANTHROPIC_KEY" bootstrapToken="$BOOTSTRAP_TOKEN" \
             --query properties.outputs -o json)
           echo "$outputs" | jq '{apiUrl, adminUrl, mode, migrateJob, schedulerJob, cycleJob}'
           echo "migrate_job=$(echo "$outputs" | jq -r .migrateJob.value)" >> "$GITHUB_OUTPUT"

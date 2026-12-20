@@ -2,11 +2,19 @@
 
 ![Wallpaper](docs/WALLPAPER.png)
 
-**Bot RPA de comprobantes de pago peruanos** en Python, con API REST (FastAPI), SQL Server y colas en Redis.
+**Aplicación web de cuentas por pagar para empresas peruanas.** InvoiceBot se ejecuta en contenedores Linux. El equipo trabaja desde el navegador en [Administración](docs/administracion.md) (`/admin`), la bandeja de revisión (`/`) y el portal de proveedores (`/portal`).
 
-InvoiceBot recibe facturas, boletas y notas desde una carpeta, el correo o su API; lee el XML del comprobante electrónico cuando existe (sin IA) y, si no, el PDF, la foto o el escaneo con OCR e IA (Claude); **comprueba con código determinista** que los datos sean coherentes (RUC, IGV, totales, detracciones, tipo de cambio), detecta duplicados, verifica en SUNAT y lo guarda todo en SQL Server con trazabilidad. Lo dudoso queda en una bandeja de revisión web; lo correcto sale al Excel contable.
+Recibe comprobantes por correo, API, carga web o carpeta compartida. Lee XML UBL directamente y procesa PDF e imágenes mediante OCR e IA con Ollama o Claude. Valida RUC, IGV, totales, detracciones y tipo de cambio, verifica el estado en SUNAT y detecta duplicados. Guarda la trazabilidad en SQL Server o Azure SQL y permite revisar los casos dudosos antes de exportarlos.
 
-> El XML o el LLM proponen los datos; el código comprueba su consistencia; una persona resuelve los casos dudosos.
+**Elige un destino para la misma imagen Linux** y sigue su guía.
+
+| Entorno | Despliegue |
+| --- | --- |
+| [VPS Linux](docs/despliegue-vps.md) | Docker Compose con Redis, Caddy y perfiles opcionales para SQL Server y Ollama |
+| [Azure Container Apps](docs/despliegue-azure.md) | Bicep con Azure SQL, identidad administrada, Azure Files y escalado de workers |
+| [Kubernetes en otros proveedores](docs/despliegue-kubernetes.md) | Helm con servicios externos de datos y un volumen compartido |
+
+En una instalación nueva configura `INVOICEBOT_BOOTSTRAP_TOKEN` en la API, aplica las migraciones y abre `https://tu-dominio/admin`. El asistente permite crear la primera cuenta. Después retira el secreto del despliegue.
 
 **El problema que resuelve**: en un área contable, registrar cada comprobante de proveedor a mano (descargarlo del correo, teclear RUC, serie, importes, validar en SUNAT, calcular la detracción, convertir dólares) toma minutos por documento y es donde se cuelan los errores que luego observa SUNAT: facturas anuladas, RUC no habidos, IGV mal calculado, duplicados pagados dos veces.
 
@@ -28,9 +36,8 @@ La versión 1.0 es la migración completa a Python de la 0.6 (Node.js, etiqueta 
 | Revisión humana: pantalla web y CLI para aprobar, corregir, rechazar, con auditoría | ✅ |
 | Exportación a CSV y Excel con totales en soles y neto a pagar | ✅ |
 | **API REST (FastAPI)** con OpenAPI, claves de API y subida de documentos | ✅ nuevo |
-| **Azure Container Apps + Jobs** (Bicep), **VPS** (Docker Compose + Caddy) y **Windows** (tareas programadas) | ✅ nuevo |
-| **Cadena de conexión de SSMS**, seguridad integrada de Windows e identidad administrada de Azure | ✅ nuevo |
-| Solución de **Visual Studio** (`invoice-bot.slnx` + proyecto Python) | ✅ |
+| Panel web para administrar usuarios, empresas, programaciones y trabajos | ✅ |
+| Imagen Linux con Docker Compose, Bicep y Helm | ✅ |
 | **Colas con Redis (Dramatiq)**: workers que escalan, reintentos con espera, idempotencia, programador cron | ✅ 1.1 |
 | **Multiempresa** con Row-Level Security, **roles**, **inicio de sesión con Microsoft o Google** y auditoría de cambios ([guía](docs/seguridad-y-empresas.md)) | ✅ 1.1 |
 | **Cuentas por pagar**: órdenes de compra, match a 2 y 3 vías, notas aplicadas, matriz de aprobación con enlace de un clic y webhooks firmados ([guía](docs/cuentas-por-pagar.md)) | ✅ 1.1 |
@@ -64,56 +71,19 @@ src/invoicebot/
   domain/          reglas puras: normalización, validación, detracciones, SUNAT, duplicados
   application/     casos de uso: procesar, escanear, reintentar, revisar, exportar, ciclo RPA
   infrastructure/  SQL Server (SQLAlchemy 2.0 ORM), UBL, PDF (PDFium), OCR, Claude/Ollama, SUNAT, correo, Excel, colas
-  api/             FastAPI: REST, autenticación, pantalla de revisión
-  cli.py           Typer: los mismos comandos de la versión 0.x
+  api/             FastAPI, panel web, bandeja de revisión, portal y autenticación
+  cli.py           Typer para automatización, migraciones y mantenimiento
 ```
 
-## Instalación rápida (desarrollo)
+## Administración y despliegue
 
-Requisitos: [uv](https://docs.astral.sh/uv/), [ODBC Driver 18 for SQL Server](https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server) y un SQL Server (Express sirve) o Azure SQL. Redis es opcional (colas).
+El [panel web](docs/administracion.md) incluye indicadores por empresa y mes, carga de comprobantes, registro de empresas, roles, restablecimiento de contraseñas, programación de tareas, reintentos y diagnóstico de IA. Las credenciales de infraestructura se gestionan en el entorno del despliegue.
 
-```bash
-git clone https://github.com/ArcGabito/invoice-bot.git && cd invoice-bot
-uv sync                         # Python 3.13 y dependencias exactas de uv.lock en .venv
-copy .env.example .env          # Linux/macOS: cp
-```
+La imagen se ejecuta con UID 10001 e incluye ODBC 18 y Tesseract con español. El mismo contenedor admite los comandos `serve`, `worker`, `scheduler`, `schedule tick`, `db migrate` y `run`. Los procesos comparten SQL, Redis y el volumen `/data`. Expón únicamente la aplicación web por HTTPS.
 
-Los comandos se ejecutan con `uv run invoicebot …` (o activando `.venv`).
+### Migrar una instalación anterior
 
-En `.env`, la conexión puede ser la cadena **tal como la copias de SSMS**:
-
-```dotenv
-INVOICEBOT_DB_CONNECTION_STRING=Data Source=TUF-F16\GABODB;Integrated Security=True;Encrypt=True;TrustServerCertificate=True
-INVOICEBOT_DB_NAME=invoicebot
-INVOICEBOT_AI_PROVIDER=anthropic
-ANTHROPIC_API_KEY=sk-ant-...
-```
-
-```bash
-invoicebot db init                       # crea la base y aplica las migraciones
-invoicebot user add admin --name "Admin" # usuario de la pantalla de revisión
-invoicebot doctor                        # comprueba SQL Server, PDF, OCR, IA, SUNAT y correo
-invoicebot scan ./facturas
-invoicebot serve --open                  # API + pantalla de revisión en http://127.0.0.1:4317
-```
-
-Proveedores de IA: `anthropic` (Claude, `claude-opus-5-5` por defecto, con salida estructurada validada y respaldo del servidor si el modelo rechaza un documento), `ollama` (el texto se envía al servidor Ollama configurado) o `mock` (expresiones regulares, sin coste, para probar el flujo).
-
-## Panel de administración
-
-Abre **Administración** en la bandeja de revisión o entra en `/admin` con una cuenta administradora de todas las empresas. El panel permite subir comprobantes, consultar indicadores por empresa y mes, gestionar usuarios y roles, registrar empresas, supervisar trabajos y comprobar la conexión de IA. Se incluye en la imagen de la API.
-
-Consulta la [guía de administración y prueba de Ollama en Windows](docs/administracion.md) para el primer acceso y las pruebas con un PDF sintético.
-
-## Despliegue
-
-| Dónde | Cómo | Guía |
-| --- | --- | --- |
-| **Azure Container Apps** | API + workers con escalado KEDA según la cola + Job programador + Job de migraciones, Azure Managed Redis, Azure SQL serverless con identidad administrada y Azure Files (o el modo clásico: un Job con el ciclo) | [docs/despliegue-azure.md](docs/despliegue-azure.md) |
-| **VPS Linux** | Docker Compose: `api`, `worker`, `extractor`, `scheduler`, Redis, SQL Server opcional y Caddy (HTTPS); `--scale` para más workers | [docs/despliegue-vps.md](docs/despliegue-vps.md) |
-| **VM / servidor Windows** | Seguridad integrada, tareas programadas, cuenta de servicio gMSA | [docs/instalacion-windows.md](docs/instalacion-windows.md) |
-
-La imagen (`Dockerfile`, construida con uv) incluye ODBC 18 y Tesseract con español, corre sin privilegios y sirve para todos los procesos: `serve`, `worker`, `scheduler`, `schedule tick`, `db migrate` y `run`.
+Conserva la base y haz una copia antes de migrar. Configura el acceso por TCP con `INVOICEBOT_DB_AUTH=sql` y credenciales propias del servicio o utiliza `managed-identity` en Azure. Traslada los directorios de entrada y exportaciones al almacenamiento persistente. Configura el correo como se indica en la [guía de buzones](docs/correo-empresa.md). Detén el programador anterior antes de arrancar el nuevo. Las cuentas existentes siguen siendo válidas y el asistente queda cerrado.
 
 ## CLI
 
@@ -121,7 +91,7 @@ La imagen (`Dockerfile`, construida con uv) incluye ODBC 18 y Tesseract con espa
 | --- | --- |
 | `invoicebot scan ./facturas [--recursive] [--dry-run] [--verify-sunat]` | Procesa los documentos de una carpeta (o un archivo). |
 | `invoicebot run [--watch] [--trigger scheduled]` | Ciclo desatendido: correo, tipo de cambio, reintentos, escaneo, SUNAT, exportación y copia. |
-| `invoicebot serve [--host] [--port] [--workers] [--open]` | API REST y pantalla de revisión. |
+| `invoicebot serve [--host] [--port] [--workers]` | API REST y pantalla de revisión. |
 | `invoicebot worker [--queues ingest,extract,sunat,default] [--threads 4]` | Atiende las colas de Redis (varias réplicas se reparten el trabajo). |
 | `invoicebot scheduler` · `schedule tick` · `schedule list` · `schedule set/enable/disable` | Tareas programadas (`INVOICEBOT_SCHEDULE_*`, cron) y reintentos. |
 | `invoicebot enqueue <tarea> [--payload JSON] [--wait]` · `tasks` | Encola una tarea; lista las disponibles. |
@@ -231,10 +201,12 @@ scan → descubrir archivos → SHA-256 → ¿ya procesado? → sí: omitir
 - La conexión con SQL Server va cifrada; `INVOICEBOT_DB_TRUST_CERT=true` solo en una red de confianza.
 - El XML se analiza con `defusedxml` (sin entidades externas); los adjuntos ZIP tienen límites de tamaño y de archivos; los nombres de archivo se sanean.
 - El contenido de cada documento se envía al modelo delimitado como datos, con instrucciones de ignorar cualquier orden que contenga.
-- Con `ollama` y Tesseract, ningún documento sale del equipo.
+- Tesseract se ejecuta en el contenedor. Con Ollama el texto se envía al servidor de inferencia configurado.
 - Pantalla de revisión: contraseñas con scrypt, sesiones con hash en la base, CSRF en cada acción, CSP estricta y el XML original servido como texto plano.
 
-## Desarrollo
+## Desarrollo en Linux
+
+Instala uv y el controlador ODBC 18. Ejecuta `uv sync --locked` para preparar Python 3.13. La herramienta `uv run invoicebot serve` permite depurar la API en el puerto 4317. Para un entorno completo sigue la guía de VPS con la imagen compilada localmente.
 
 ```bash
 uv run pytest tests/unit        # sin SQL Server
@@ -243,8 +215,6 @@ uv run ruff check src tests && uv run ruff format --check src tests && uv run my
 ```
 
 Las pruebas de Redis (worker Dramatiq real) usan `INVOICEBOT_TEST_REDIS_URL` (p. ej. `redis://localhost:6379/15`) y un espacio de claves propio que borran al terminar. Las pruebas de integración crean y borran su propia base `invoicebot_test_<aleatorio>`. La conexión se lee de `INVOICEBOT_TEST_DB_CONNECTION_STRING` (también en formato SSMS) o de `INVOICEBOT_TEST_DB_SERVER`, `_PORT`, `_USER`, `_PASSWORD`, `_TRUST_CERT`, del entorno o de `.env.test`. En GitHub Actions corren contra un contenedor de SQL Server 2022.
-
-Visual Studio: abre `invoice-bot.slnx` (carga de trabajo *Desarrollo de Python*) después de `uv sync`; F5 inicia `invoicebot serve` con el entorno `.venv` y el *Explorador de pruebas* usa pytest.
 
 ## Licencia
 

@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy import Executable, delete, func, insert, literal_column, or_, select, update
 
+from invoicebot.errors import UserError
 from invoicebot.infrastructure.db.connection import Database
 from invoicebot.infrastructure.db.invoice_repository import as_row
 from invoicebot.infrastructure.db.models import (
@@ -108,6 +109,9 @@ class UserRepository:
             query = select(func.count()).select_from(User).where(User.active == True)  # noqa: E712
             return int(conn.execute(query).scalar_one())
 
+    def has_users(self) -> bool:
+        return self._one(select(User.id).limit(1)) is not None
+
     def insert(
         self,
         *,
@@ -119,8 +123,16 @@ class UserRepository:
         auth_provider: str = "local",
         external_subject: str | None = None,
         company_ids: list[int] | None = None,
+        first_only: bool = False,
     ) -> int:
         with self.db.begin() as conn:
+            if first_only:
+                # Protege también el rango vacío hasta el commit, incluso con RCSI y varias API.
+                query = (
+                    select(User.id).limit(1).with_hint(User, "WITH (UPDLOCK, HOLDLOCK)", "mssql")
+                )
+                if conn.execute(query).first() is not None:
+                    raise UserError("La instalación ya tiene usuarios")
             user_id = int(
                 conn.execute(
                     insert(User)

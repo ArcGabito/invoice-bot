@@ -320,17 +320,25 @@ class TestMail:
 
 
 class TestConfigAndSecurity:
+    def test_cloud_defaults(self):
+        assert load_config({}).db.auth == "sql"
+        with pytest.raises(ConfigError, match="INVOICEBOT_DB_AUTH"):
+            load_config({"INVOICEBOT_DB_AUTH": "windows"})
+        for token in ["inseguro", " " * 64, "x" * 257]:
+            with pytest.raises(ConfigError, match="INVOICEBOT_BOOTSTRAP_TOKEN"):
+                load_config({"INVOICEBOT_BOOTSTRAP_TOKEN": token})
+
     def test_ado_connection_string(self):
         raw = (
-            r"Data Source=TUF-F16\GABODB;Integrated Security=True;Persist Security Info=False;Pooling=False;"
+            r"Data Source=sql.internal;Integrated Security=True;Persist Security Info=False;Pooling=False;"
             r"MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=True;"
             r'Application Name="SQL Server Management Studio";Command Timeout=0'
         )
         assert parse_connection_string(raw)["application name"] == "SQL Server Management Studio"
         config = load_config({"INVOICEBOT_DB_CONNECTION_STRING": raw})
         target = build_target(config.db, config.env)
-        assert target.auth == "windows" and target.database == "invoicebot"
-        assert "SERVER=TUF-F16\\GABODB" in target.connection_string
+        assert target.auth == "integrated" and target.database == "invoicebot"
+        assert "SERVER=sql.internal" in target.connection_string
         assert (
             "TRUSTED_CONNECTION=yes" in target.connection_string
             and "TRUSTSERVERCERTIFICATE=yes" in target.connection_string
@@ -359,7 +367,7 @@ class TestConfigAndSecurity:
         )
         assert "AUTHENTICATION=ActiveDirectoryMsi" in build_target(mi.db, mi.env).connection_string
         named = load_config({"INVOICEBOT_DB_SERVER": r"PC\SQLEXPRESS"})
-        assert named.db.port is None and named.db.auth == "windows"
+        assert named.db.port is None and named.db.auth == "sql"
 
     def test_invalid_config_lists_every_problem(self):
         with pytest.raises(ConfigError) as error:

@@ -37,6 +37,10 @@ param registryUsername string = ''
 @secure()
 param registryPassword string = ''
 
+@description('Código de alta inicial por HTTPS. Solo lo recibe la API. Retíralo tras crear el administrador.')
+@secure()
+param bootstrapToken string = ''
+
 @description('queue: API + workers + Redis (escala) · cycle: un Job con el ciclo completo (sin Redis).')
 @allowed(['queue', 'cycle'])
 param mode string = 'queue'
@@ -343,7 +347,7 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
         allowInsecure: false
       }
       registries: registries
-      secrets: baseSecrets
+      secrets: concat(baseSecrets, empty(bootstrapToken) ? [] : [{ name: 'bootstrap-token', value: bootstrapToken }])
     }
     template: {
       containers: [
@@ -351,7 +355,9 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'api'
           image: image
           args: ['serve', '--workers', '2']
-          env: env
+          env: concat(env, [
+            { name: 'INVOICEBOT_FORWARDED_ALLOW_IPS', value: '*' }
+          ], empty(bootstrapToken) ? [] : [{ name: 'INVOICEBOT_BOOTSTRAP_TOKEN', secretRef: 'bootstrap-token' }])
           resources: { cpu: json('0.5'), memory: '1Gi' }
           volumeMounts: volumeMounts
           probes: [

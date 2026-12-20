@@ -94,6 +94,7 @@ td { border-bottom: 1px solid #edf0f5; }
 tr:last-child td { border: 0; }
 td small { display: block; font-size: 12px; color: var(--muted); }
 td button { padding: 3px 10px; min-height: 31px; }
+td button + button { margin-inline-start: 6px; }
 .badge { border-radius: 12px; padding: 4px 9px; color: #40557a; background: #eef2f9; font-size: 12px; font-weight: 550; }
 .succeeded { background: #e2f7ef; color: #06745b; }
 .failed { background: #ffebed; color: #a2253a; }

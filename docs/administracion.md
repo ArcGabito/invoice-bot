@@ -4,9 +4,9 @@ El panel se sirve desde la misma aplicación FastAPI y la misma imagen que la ba
 
 ## Primer acceso
 
-1. Prepara SQL Server y aplica las migraciones según la [guía de VPS](despliegue-vps.md) o la [guía de Azure](despliegue-azure.md).
-2. Crea una cuenta inicial con `invoicebot user add admin --name "Administrador" --role admin` desde una consola privada. Guarda la contraseña generada en un gestor de contraseñas.
-3. Abre `/admin` o pulsa **Administración** en la bandeja de revisión. En desarrollo, con el puerto predeterminado de la CLI, la dirección es `http://127.0.0.1:4317/admin`. En Compose es `http://127.0.0.1:8000/admin` salvo que cambies el puerto publicado.
+1. Prepara el despliegue en [VPS](despliegue-vps.md), [Azure](despliegue-azure.md) o [Kubernetes](despliegue-kubernetes.md). Genera un código aleatorio con `openssl rand -hex 32`, guárdalo en un gestor de secretos y proporciona el mismo valor a las réplicas de la API en `INVOICEBOT_BOOTSTRAP_TOKEN`. Aplica las migraciones.
+2. Abre `https://tu-dominio/admin`. En una base sin usuarios, el asistente `/setup` solicita el código, un usuario y una contraseña de al menos 12 caracteres. El proxy debe transmitir `X-Forwarded-Proto: https` y estar entre los proxies de confianza. La API rechaza el alta inicial por HTTP.
+3. Inicia sesión y retira el código del despliegue. El asistente se deshabilita cuando existe cualquier usuario, incluso inactivo, o cuando falta el código. Para recuperar la única cuenta desactivada usa la consola de mantenimiento y revisa los permisos antes de reactivarla.
 4. En **Empresas** registra el RUC y la razón social de cada adquirente. La asignación utiliza el RUC del cliente de cada comprobante. En **Usuarios** selecciona el rol y las empresas de cada persona.
 5. En **Servicios** comprueba la base de datos, la cola y el proveedor de IA. La comprobación de IA consulta la disponibilidad del modelo. Para medir la extracción, procesa un PDF sin XML.
 
@@ -16,7 +16,7 @@ El panel se sirve desde la misma aplicación FastAPI y la misma imagen que la ba
 | --- | --- |
 | Resumen | Filtra por mes de recepción en UTC y empresa. Muestra comprobantes recibidos, pendientes, autorizados para pago y pagados. Incluye actividad diaria, estado de revisión, alertas y tiempos medianos. |
 | Revisión | Abre la bandeja de comprobantes con documentos, incidencias y correcciones. Los permisos se aplican en el servidor. |
-| Trabajos | Filtra por estado, cancela trabajos que aún no empezaron y reintenta fallidos o cancelados. Las programaciones indican la próxima ejecución. |
+| Trabajos | Filtra por estado, cancela trabajos que aún no empezaron y reintenta fallidos o cancelados. Edita los horarios existentes, pausa o reactiva una tarea y consulta su próxima ejecución. |
 | Empresas | Lista de adquirentes y registro de empresas con su condición tributaria. |
 | Usuarios | Alta de cuentas locales, edición de rol y alcance por empresa, activación y desactivación. |
 | Servicios | Configuración efectiva de integraciones, prueba de conexión de IA y recuento de trabajos activos o terminados en las últimas 24 horas. |
@@ -28,17 +28,22 @@ Las cifras de autorización y pago corresponden a los documentos recibidos en el
 ## Accesos y operación
 
 - Solo una cuenta con rol `admin` y acceso a todas las empresas puede administrar usuarios. Un cambio de acceso revoca las sesiones de esa cuenta. El panel impide modificar tu propio acceso.
-- La contraseña de una nueva cuenta local se presenta una sola vez. Para restablecerla usa `invoicebot user reset-password USUARIO` desde una consola privada. Para SSO, sigue la [guía de identidad y roles](seguridad-y-empresas.md).
+- La contraseña de una nueva cuenta local se presenta una sola vez. En **Usuarios → Restablecer contraseña** puedes generar una nueva para otra cuenta local activa. La operación cierra todas sus sesiones. Para SSO, sigue la [guía de identidad y roles](seguridad-y-empresas.md).
 - Los cambios y las cargas usan la protección CSRF de la sesión. Los secretos de base de datos, Redis, correo y SUNAT se configuran fuera del navegador.
 - Antes de procesar documentos reales, verifica HTTPS, permisos por empresa, retención y restauración de copias, acceso privado a la IA y entregas de correo. Consulta la [guía de operación](operacion.md). Una prueba local no certifica disponibilidad ni cumplimiento tributario.
 
-## Prueba reproducible de Ollama en Windows desde WSL2
+## Programaciones
 
-Con WSL2 en modo NAT y Ollama escuchando en una interfaz accesible desde WSL, la puerta de enlace suele corresponder al equipo Windows. En modo de red reflejada prueba con `127.0.0.1`. Comprueba la ruta de nuevo si reinicias WSL.
+El programador registra las tareas configuradas en su primera ejecución. En **Trabajos → Programaciones → Editar** elige una frecuencia habitual o una expresión cron de cinco campos. El horario se interpreta en `INVOICEBOT_TIMEZONE`. La siguiente ejecución se muestra en esa misma zona. La pausa evita nuevas ejecuciones y conserva el historial y los parámetros de la tarea. Los trabajos ya encolados se gestionan por separado.
+
+Al guardar, el horario pasa a ser manual en SQL y tiene prioridad sobre `INVOICEBOT_SCHEDULE_*`, incluso tras reiniciar. El programador debe seguir activo para ejecutarlo. En Azure elige el modo `queue`. El modo `cycle` sigue el horario del Job de Azure.
+
+## Prueba de Ollama
+
+Usa un equipo Linux con acceso autorizado al servicio privado de inferencia. En Compose puedes comprobar el modelo con `docker compose exec ollama ollama list` y desde **Servicios → Comprobar conexión de IA**.
 
 ```bash
-host_windows=$(ip route show default | awk 'NR==1 {print $3}')
-export INVOICEBOT_OLLAMA_URL="http://${host_windows}:11434"
+export INVOICEBOT_OLLAMA_URL=http://ollama.red-interna:11434
 export INVOICEBOT_AI_PROVIDER=ollama
 export INVOICEBOT_OLLAMA_MODEL=qwen3.5:4b
 curl -fsS "$INVOICEBOT_OLLAMA_URL/api/tags"

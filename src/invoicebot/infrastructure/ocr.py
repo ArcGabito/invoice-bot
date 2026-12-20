@@ -2,7 +2,6 @@
 
 Requiere el ejecutable de Tesseract con los idiomas configurados:
 - Docker / Debian: `apt-get install tesseract-ocr tesseract-ocr-spa` (incluido en la imagen).
-- Windows: instalador de UB Mannheim; INVOICEBOT_OCR_TESSERACT_CMD si no está en el PATH.
 """
 
 from __future__ import annotations
@@ -48,7 +47,7 @@ class TesseractOcr:
                 installed = set(self._tesseract.get_languages(config=""))
             except Exception as error:
                 raise ConfigError(
-                    "No se encontró Tesseract. Instálalo (Windows: UB Mannheim; Linux: "
+                    "No se encontró Tesseract. Instálalo (Debian: "
                     "tesseract-ocr) o define INVOICEBOT_OCR_TESSERACT_CMD, o usa "
                     f"INVOICEBOT_OCR_ENGINE=none. Detalle: {error}"
                 ) from error

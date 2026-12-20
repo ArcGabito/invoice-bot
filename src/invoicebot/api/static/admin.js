@@ -184,9 +184,22 @@ function displayUsers(items) {
     const name = node('strong', user.display_name);
     name.append(node('small', user.username));
     const scope = user.all_companies ? 'Todas' : user.company_ids.map(id => names.get(id)).join(', ') || 'Ninguna';
+    const actions = node('div');
+    if (user.id === Number(document.body.dataset.user)) actions.textContent = 'Tu cuenta';
+    else {
+      actions.append(button('Editar', () => userForm(user)));
+      if (user.active && user.auth_provider === 'local') {
+        actions.append(button('Restablecer contraseña', async () => {
+          if (!confirm('¿Generar otra contraseña y cerrar todas las sesiones de ' + user.username + '?')) return;
+          const result = await api('admin/users/' + user.id + '/reset-password', 'POST');
+          $('secret').textContent = result.password;
+          $('password').showModal();
+        }));
+      }
+    }
     return [name, roles[user.role], scope, date(user.last_login_at),
       user.active ? badge('Activo', 'succeeded') : badge('Inactivo', 'cancelled'),
-      user.id === Number(document.body.dataset.user) ? 'Tu cuenta' : button('Editar', () => userForm(user))];
+      actions];
   });
   table('users', ['Nombre','Rol','Empresas','Último ingreso','Estado','Acceso'], rows, 'Sin usuarios.');
 }
@@ -240,8 +253,13 @@ async function refresh() {
       $('page').textContent = 'Página ' + (page + 1);
       $('prev').disabled = !page;
       $('next').disabled = jobs.items.length <= pageSize;
-      table('schedules', ['Tarea','Cron','Próxima ejecución','Estado'], schedules.items.map(s =>
-        [s.task,s.cron,date(s.next_run_at),s.enabled ? 'Activa' : 'Pausada']), 'Sin programaciones registradas.');
+      const clock = new Intl.DateTimeFormat('es-PE', {
+        dateStyle:'short', timeStyle:'short', timeZone:$('schedules').dataset.timezone
+      });
+      table('schedules', ['Tarea','Cron','Próxima ejecución','Estado','Horario'], schedules.items.map(s =>
+        [s.task,s.cron,s.enabled && s.next_run_at ? clock.format(new Date(s.next_run_at)) : '—',
+          s.enabled ? badge('Activa','succeeded') : badge('Pausada','cancelled'),
+          button('Editar', () => scheduleForm(s))]), 'Sin programaciones registradas.');
     } else {
       const data = await api('admin/services');
       if (id !== generation) return;
@@ -283,6 +301,24 @@ function bindForm(id, action) {
     } finally { submit.disabled = false; }
   });
 }
+function scheduleForm(schedule) {
+  const form = $('schedule').querySelector('form');
+  const {preset, cron, enabled} = form.elements;
+  form.dataset.schedule = schedule.name;
+  $('schedule-title').textContent = 'Horario · ' + schedule.name;
+  cron.value = schedule.cron;
+  enabled.checked = schedule.enabled;
+  preset.value = [...preset.options].some(o => o.value === cron.value) ? cron.value : '';
+  preset.onchange = () => {
+    if (preset.value) cron.value = preset.value;
+    else cron.focus();
+  };
+  cron.oninput = () => { preset.value = ''; };
+  openDialog('schedule');
+}
+bindForm('schedule', (data, form) => api('admin/schedules/' + encodeURIComponent(form.dataset.schedule), 'PUT', {
+  cron:data.get('cron'), enabled:data.has('enabled')
+}));
 function updateScope() {
   const controls = $('access').querySelector('form').elements;
   controls.all.disabled = controls.role.value === 'admin';

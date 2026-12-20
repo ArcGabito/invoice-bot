@@ -103,7 +103,7 @@ def _db_env(test: dict[str, str], name: str) -> dict[str, str] | None:
         env["INVOICEBOT_DB_USER"] = test["INVOICEBOT_TEST_DB_USER"]
         env["INVOICEBOT_DB_PASSWORD"] = test.get("INVOICEBOT_TEST_DB_PASSWORD", "")
     else:
-        env["INVOICEBOT_DB_AUTH"] = "windows"
+        return None
     env["INVOICEBOT_DB_TRUST_CERT"] = test.get("INVOICEBOT_TEST_DB_TRUST_CERT", "false")
     return env
 
