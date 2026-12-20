@@ -68,7 +68,8 @@ Son fallos de infraestructura (por ejemplo, SQL Server caído al reclamar el tra
 ## Seguridad continua
 
 - Dependabot (`.github/dependabot.yml`) para `uv.lock`, la imagen base y las Actions.
-- Trivy y SBOM (SPDX) en cada CI. Por ahora es informativo; hazlo bloqueante cuando la línea base esté limpia.
+- El control obligatorio `docker` de CI bloquea vulnerabilidades `HIGH` y `CRITICAL` con corrección disponible en Trivy. Para reproducirlo ejecuta `trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 IMAGEN`. Revisa también el informe de avisos sin parche y posibles secretos. Este segundo informe es informativo y omite los valores detectados.
+- La imagen de ejecución prescinde de `pip` y `ensurepip`. Actualiza las dependencias en `uv.lock` y vuelve a construir la imagen. CI genera un inventario SPDX. En `main`, el trabajo de publicación compara el identificador de la imagen descargada con el que registró el trabajo de pruebas antes de enviarla a GHCR.
 - Lista de verificación (OWASP ASVS nivel 2, resumen):
   - **Autenticación**: SSO con MFA del proveedor, contraseñas con scrypt y bloqueo por intentos.
   - **Sesiones**: cookie `HttpOnly`/`Secure`/`SameSite` con hash en la base, CSRF en cada acción e invalidación al cambiar la contraseña.

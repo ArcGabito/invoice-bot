@@ -12,7 +12,7 @@ ARG UV_VERSION=0.13.9
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
 # --- Compilación: dependencias con uv, exactamente las de uv.lock ------------------
-FROM python:${PYTHON_VERSION}-slim-bookworm AS build
+FROM python:${PYTHON_VERSION}-slim-trixie AS build
 COPY --from=uv /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -33,15 +33,20 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
 
 # --- Imagen final (sin uv ni compiladores) --------------------------------------------
-FROM python:${PYTHON_VERSION}-slim-bookworm
+FROM python:${PYTHON_VERSION}-slim-trixie
 LABEL org.opencontainers.image.source="https://github.com/ArcGabito/invoice-bot" \
       org.opencontainers.image.description="InvoiceBot: RPA de comprobantes peruanos (FastAPI + SQL Server + Redis)" \
       org.opencontainers.image.licenses="MIT"
 
+# El entorno se construye con uv en la etapa anterior. La imagen de ejecución
+# no necesita pip, sus dependencias internas ni la copia que instala ensurepip.
+RUN python -m pip uninstall --yes pip \
+ && rm -rf /usr/local/lib/python*/ensurepip
+
 # Controlador ODBC 18 de Microsoft (SQL Server y Azure SQL) y Tesseract con español.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates gnupg \
- && curl -fsSL https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb -o /tmp/mprod.deb \
+ && curl -fsSL https://packages.microsoft.com/config/debian/13/packages-microsoft-prod.deb -o /tmp/mprod.deb \
  && dpkg -i /tmp/mprod.deb && rm /tmp/mprod.deb \
  && apt-get update \
  && ACCEPT_EULA=Y apt-get install -y --no-install-recommends msodbcsql18 unixodbc \
