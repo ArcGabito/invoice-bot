@@ -104,14 +104,29 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    outputs:
+      image_id: ${{ steps.image.outputs.id }}
     steps:
       - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
       - name: Construir la imagen
-        run: docker build -t invoicebot:ci .
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          pull: true
+          load: true
+          tags: invoicebot:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Registrar la imagen que se va a probar
+        id: image
+        run: echo "id=$(docker image inspect --format '{{.Id}}' invoicebot:ci)" >> "$GITHUB_OUTPUT"
       - name: La imagen arranca y tiene ODBC y Tesseract
         run: |
           docker run --rm invoicebot:ci --version
           docker run --rm --entrypoint sh invoicebot:ci -c "odbcinst -q -d | grep -q 'ODBC Driver 18' && tesseract --list-langs | grep -q spa"
+          docker run --rm --entrypoint /usr/local/bin/python invoicebot:ci -c 'from importlib.util import find_spec; assert not any(map(find_spec, ("pip", "ensurepip")))'
+          docker run --rm --entrypoint python invoicebot:ci -c 'import invoicebot.api.app, pyodbc, redis, sqlalchemy, urllib3'
       - name: docker-compose.yml es válido
         run: |
           touch .env
@@ -120,21 +135,43 @@ jobs:
           MSSQL_SA_PASSWORD=x INVOICEBOT_DOMAIN=example.com docker compose --profile sql --profile proxy --profile tools --profile ollama config --quiet
       - name: La plantilla de Azure (Bicep) compila
         run: az bicep build --file deploy/azure/main.bicep --stdout > /dev/null
-      # Vulnerabilidades con parche disponible en la imagen (informativo: no bloquea todavía;
-      # pásalo a exit-code 1 cuando la línea base esté limpia).
-      - name: Escaneo de vulnerabilidades (Trivy)
+      - name: Bloquear vulnerabilidades altas o críticas con parche (Trivy)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: invoicebot:ci
+          scanners: vuln
           severity: CRITICAL,HIGH
           ignore-unfixed: true
-          exit-code: '0'
+          exit-code: '1'
+      - name: Informar de avisos sin parche y posibles secretos
+        if: always() && steps.image.outcome == 'success'
+        run: |
+          report="$RUNNER_TEMP/trivy.json"
+          trivy image --cache-dir "$GITHUB_WORKSPACE/.cache/trivy" --skip-db-update \
+            --scanners vuln,secret --severity CRITICAL,HIGH --format json --output "$report" invoicebot:ci
+          # Evitar imprimir el contenido de posibles credenciales en el registro.
+          jq -r '.Results[] | .Vulnerabilities[]? | select(.FixedVersion == null or .FixedVersion == "") |
+            [.Severity, .VulnerabilityID, .PkgName, .Status] | @tsv' "$report" | sort -u
+          jq -r '.Results[] | .Target as $path | .Secrets[]? |
+            [.Severity, .RuleID, $path, .StartLine] | @tsv' "$report"
       - name: SBOM (SPDX)
         uses: anchore/sbom-action@v0
         with:
           image: invoicebot:ci
           format: spdx-json
           artifact-name: invoicebot-sbom.spdx.json
+      - name: Guardar la imagen verificada para publicación
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: docker save invoicebot:ci | gzip -1 > "$RUNNER_TEMP/invoicebot.tar.gz"
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: invoicebot-runtime
+          path: ${{ runner.temp }}/invoicebot.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
 
   # Imagen publicada en GHCR para Azure Container Apps y para los VPS (solo en main).
   publish:
@@ -145,19 +182,25 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/download-artifact@v8
+        with:
+          name: invoicebot-runtime
+          path: ${{ runner.temp }}
+      - name: Comprobar la identidad de la imagen antes de acceder a GHCR
+        env:
+          EXPECTED_ID: ${{ needs.docker.outputs.image_id }}
+        run: |
+          docker load -i "$RUNNER_TEMP/invoicebot.tar.gz"
+          test "$(docker image inspect --format '{{.Id}}' invoicebot:ci)" = "$EXPECTED_ID"
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: true
-          tags: |
-            ghcr.io/arcgabito/invoice-bot:latest
-            ghcr.io/arcgabito/invoice-bot:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Publicar la imagen verificada
+        run: |
+          image=ghcr.io/arcgabito/invoice-bot
+          for tag in "$GITHUB_SHA" latest; do
+            docker tag invoicebot:ci "$image:$tag"
+            docker push "$image:$tag"
+          done

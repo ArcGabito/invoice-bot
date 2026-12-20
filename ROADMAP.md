@@ -155,7 +155,7 @@ Cada actor es **idempotente**: recibe un identificador, no el documento, y vuelv
 - [x] **SLO** definidos y medibles (`docs/operacion.md`).
 - [x] **Alta disponibilidad y recuperación**: tabla de RPO y RTO por componente, prueba trimestral de restauración y runbooks (API caída, cola creciendo, mensajes muertos, trabajos fallidos, webhooks).
 - [x] **Despliegues sin cortes**: revisiones de Container Apps con migración previa y actualización gradual en el VPS.
-- [x] **Seguridad continua**: Dependabot para `uv.lock`, Docker y Actions; Trivy (informativo por ahora) y SBOM SPDX en el CI; resumen de OWASP ASVS nivel 2; límite de peticiones por clave en Redis (pendiente de la Fase 1).
+- [x] **Seguridad continua** con Dependabot, inventario SPDX, resumen de OWASP ASVS nivel 2 y límites por clave en Redis. Trivy bloquea las vulnerabilidades altas o críticas con parche. La publicación reutiliza la imagen verificada.
 - [x] **Pruebas de carga**: `deploy/load/k6-api.js` con umbrales de p95.
 - [x] Prueba de humo con **IA real** (Ollama `qwen3.5:4b`): un PDF sin XML se extrajo y validó sin incidencias.
 
