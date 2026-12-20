@@ -1,14 +1,14 @@
 # Plan por fases: InvoiceBot
 
-> **Objetivo**: que InvoiceBot automatice de punta a punta el proceso de **cuentas por pagar** de una empresa peruana, desde que llega el comprobante del proveedor hasta que queda registrado, aprobado, pagado y cuadrado con SUNAT. Debe desplegarse con la misma imagen en un **VPS** (Docker Compose) o en **Azure Container Apps**.
+> **Objetivo**: que InvoiceBot automatice de punta a punta el proceso de **cuentas por pagar** de una empresa peruana, desde que llega el comprobante del proveedor hasta que queda registrado, aprobado, pagado y cuadrado con SUNAT. Debe desplegarse con la misma imagen en un **VPS** (Docker Compose), en **Azure Container Apps** o en **Kubernetes** con Helm. La administración se realiza en la propia aplicación web.
 >
 > Stack: **Python 3.13 + uv · FastAPI · SQL Server / Azure SQL · Redis · colas (Dramatiq) · Docker**.
 
-## Punto de partida (v1.0.0)
+## Punto de partida histórico (v1.0.0)
 
-**Ya funciona**: lectura de XML UBL sin IA, PDF/OCR/IA (Claude, Ollama), validación tributaria determinista, duplicados con `sp_getapplock`, verificación en SUNAT, correo (IMAP, Gmail, Microsoft 365), revisión humana web y CLI, exportación a Excel/CSV, API REST con claves, Bicep para Azure, Compose para VPS y tareas programadas en Windows.
+**Ya funciona**: lectura de XML UBL sin IA, PDF/OCR/IA (Claude, Ollama), validación tributaria determinista, duplicados con `sp_getapplock`, verificación en SUNAT, correo (IMAP, Gmail, Microsoft 365), revisión humana web y CLI, exportación a Excel/CSV, API REST con claves, Bicep para Azure y Compose para VPS.
 
-**Falta para una operación empresarial**:
+**Pendientes identificados en la versión inicial**
 
 - El ciclo `invoicebot run --watch` es **un solo proceso** que hace todo en serie: correo, escaneo, SUNAT y exportación, con un `ThreadPoolExecutor` dentro. No escala horizontalmente y un documento lento frena a los demás.
 - `POST /api/v1/documents` procesa **dentro de la petición HTTP** (OCR e IA bloquean la respuesta).
@@ -51,7 +51,7 @@
 | Fuente de verdad | **SQL Server** | Los trabajos se registran en una tabla `jobs`; Redis guarda los mensajes y el progreso en vivo, nunca el único estado de negocio |
 | Consistencia | **Outbox transaccional** | El cambio de negocio y el evento se guardan en la misma transacción, y un relay los publica en Redis. Si Redis cae, no se pierde nada |
 | Idempotencia | SHA-256 por archivo (ya existe) + cabecera `Idempotency-Key` en la API (Redis, 24 h) | Reintentar no duplica comprobantes ni llamadas a la IA |
-| Modo sin Redis | `INVOICEBOT_QUEUE_BACKEND=inline` | Ejecuta los actores en el mismo proceso. Sirve para pruebas, desarrollo e instalaciones pequeñas en Windows |
+| Modo sin Redis | `INVOICEBOT_QUEUE_BACKEND=inline` | Ejecuta los actores en el mismo proceso. Sirve para pruebas, desarrollo y ejecuciones puntuales |
 | Redis | `appendonly yes`, `maxmemory-policy noeviction`, ACL con contraseña, sin puerto público | Con desalojo de claves se perderían trabajos de la cola |
 
 ### Colas de InvoiceBot
@@ -158,6 +158,15 @@ Cada actor es **idempotente**: recibe un identificador, no el documento, y vuelv
 - [x] **Seguridad continua**: Dependabot para `uv.lock`, Docker y Actions; Trivy (informativo por ahora) y SBOM SPDX en el CI; resumen de OWASP ASVS nivel 2; límite de peticiones por clave en Redis (pendiente de la Fase 1).
 - [x] **Pruebas de carga**: `deploy/load/k6-api.js` con umbrales de p95.
 - [x] Prueba de humo con **IA real** (Ollama `qwen3.5:4b`): un PDF sin XML se extrajo y validó sin incidencias.
+
+## Fase 7 · Operación cloud desde el navegador
+
+- [x] Retirar el proyecto de escritorio y unificar la ejecución en Linux.
+- [x] Crear el primer administrador por HTTPS con un secreto de instalación y exclusión transaccional entre réplicas.
+- [x] Administrar horarios, pausar tareas y restablecer contraseñas locales desde el panel.
+- [x] Ofrecer Ollama como servicio privado opcional en Compose.
+- [x] Incorporar [Helm](docs/despliegue-kubernetes.md) y validar las plantillas junto con Compose y Bicep.
+- [ ] Validar en infraestructura real el escalado, las copias, la recuperación y la actualización de cada destino cloud.
 
 ---
 

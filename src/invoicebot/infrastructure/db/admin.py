@@ -17,8 +17,6 @@ from invoicebot.infrastructure.db.connection import (
 )
 
 _IDENTIFIER = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
-#: DOMINIO\cuenta o DOMINIO\gmsa$ (cuentas de servicio administradas).
-_WINDOWS_LOGIN = re.compile(r"^[A-Za-z0-9._-]{1,64}\\[A-Za-z0-9._-]{1,64}\$?$")
 
 
 def check_identifier(value: str, what: str) -> str:
@@ -39,7 +37,6 @@ class InitResult:
     database_created: bool = False
     login_created: bool = False
     user_created: bool = False
-    windows_login: str | None = None
     azure: bool = False
 
 
@@ -47,8 +44,7 @@ def init_database(db: DbConfig, env: Mapping[str, str]) -> InitResult:
     """Crea la base, activa READ_COMMITTED_SNAPSHOT y da acceso a la aplicación.
 
     Se conecta con la cuenta de administrador (INVOICEBOT_DB_ADMIN_USER/_PASSWORD)
-    o, sin ella, con la misma autenticación de la aplicación (seguridad integrada
-    de Windows o identidad administrada con permisos de administrador).
+    o con una identidad administrada de Azure con permisos de creación.
     """
     database = check_identifier(db.name, "El nombre de la base de datos")
     result = InitResult()
@@ -82,19 +78,6 @@ def init_database(db: DbConfig, env: Mapping[str, str]) -> InitResult:
                         f"CHECK_POLICY = ON, DEFAULT_DATABASE = [{database}]"
                     )
                     result.login_created = True
-            if db.windows_login:
-                if not _WINDOWS_LOGIN.match(db.windows_login):
-                    raise ConfigError(
-                        "INVOICEBOT_DB_WINDOWS_LOGIN debe tener la forma DOMINIO\\cuenta "
-                        "(o DOMINIO\\gmsa$)"
-                    )
-                if not conn.execute(text("SELECT SUSER_ID(:n)"), {"n": db.windows_login}).scalar():
-                    conn.exec_driver_sql(
-                        f"CREATE LOGIN [{db.windows_login}] FROM WINDOWS "
-                        f"WITH DEFAULT_DATABASE = [{database}]"
-                    )
-                    result.login_created = True
-                result.windows_login = db.windows_login
     except ConfigError:
         raise
     except Exception as error:
@@ -102,7 +85,7 @@ def init_database(db: DbConfig, env: Mapping[str, str]) -> InitResult:
     finally:
         master.dispose()
 
-    grantee = db.user if db.auth == "sql" and not result.azure else db.windows_login
+    grantee = db.user if db.auth == "sql" and not result.azure else None
     if grantee:
         target = Database.from_config(db, env, database=database, admin=True, pooled=False)
         try:

@@ -409,16 +409,19 @@ class JobRepository:
             if not updated:
                 conn.execute(insert(Schedule).values(name=name, **values))
 
-    def set_schedule_enabled(self, name: str, enabled: bool) -> bool:
+    def set_schedule_enabled(
+        self, name: str, enabled: bool, *, cron: str | None = None, next_at: datetime | None = None
+    ) -> bool:
         # A mano deja de seguir a INVOICEBOT_SCHEDULE_* (si no, la configuración la revertiría).
-        return (
-            self._exec(
-                update(Schedule)
-                .where(Schedule.name == name)
-                .values(enabled=enabled, next_run_at=None, source="manual", updated_at=_NOW)
-            )
-            > 0
-        )
+        values: dict[str, Any] = {
+            "enabled": enabled,
+            "next_run_at": _utc(next_at),
+            "source": "manual",
+            "updated_at": _NOW,
+        }
+        if cron is not None:
+            values["cron"] = cron
+        return self._exec(update(Schedule).where(Schedule.name == name).values(**values)) > 0
 
 
 def utcnow() -> datetime:

@@ -10,7 +10,7 @@ a la vez (aunque haya varias réplicas o un Container Apps Job se solape):
 3. Publica los trabajos que quedaron sin enviar y los reintentos vencidos.
 
 `invoicebot scheduler` repite el tick cada 30 s (VPS); `invoicebot schedule tick`
-hace uno y termina (Container Apps Job programado o tarea de Windows).
+hace uno y termina (Container Apps Job programado o CronJob).
 """
 
 from __future__ import annotations

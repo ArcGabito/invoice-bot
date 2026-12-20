@@ -90,24 +90,18 @@ Prueba con `invoicebot mail check`. Un error 403 significa que falta el permiso 
 
 Hay dos formas. Elige según lo que permita la política de la empresa.
 
-### Opción A: inicio de sesión con la cuenta del buzón (más restringida)
+### Opción A · Token de actualización del buzón
 
-El acceso queda limitado a la cuenta con la que se inicia sesión.
+Configura un cliente OAuth de tu organización con consentimiento para la cuenta de facturas. Entrega el token de actualización emitido por el flujo OAuth de la organización al gestor de secretos del despliegue. Usa el permiso `gmail.readonly` para lectura o `gmail.modify` para ordenar el buzón.
 
-1. En [Google Cloud](https://console.cloud.google.com), crea un proyecto y activa la **Gmail API**.
-2. **Pantalla de consentimiento de OAuth**: tipo de usuario **Interno**. Así no requiere verificación de Google y el acceso no vence a los 7 días (eso solo pasa con apps _Externas_ en modo de prueba).
-3. **Credenciales → Crear credenciales → ID de cliente de OAuth → App de escritorio**.
-4. En InvoiceBot:
+```ini
+INVOICEBOT_MAIL_PROVIDER=gmail
+INVOICEBOT_MAIL_GOOGLE_CLIENT_ID=<id-cliente>
+INVOICEBOT_MAIL_GOOGLE_CLIENT_SECRET=<secreto-cliente>
+INVOICEBOT_MAIL_REFRESH_TOKEN=<token-de-actualizacion>
+```
 
-   ```ini
-   INVOICEBOT_MAIL_PROVIDER=gmail
-   INVOICEBOT_MAIL_GOOGLE_CLIENT_ID=<id-cliente>
-   INVOICEBOT_MAIL_GOOGLE_CLIENT_SECRET=<secreto-cliente>
-   ```
-
-5. Ejecuta `invoicebot mail login` e inicia sesión con `facturas@empresa.pe`. El acceso se guarda en `data/mail-token.json`; protégelo como una contraseña.
-
-Si después configuras carpetas de destino, vuelve a ejecutar `mail login`: el permiso cambia de `gmail.readonly` a `gmail.modify`.
+Si cambias los permisos, renueva el consentimiento y actualiza el secreto. Al migrar, comprueba si existe un `mail-token.json` previo para el mismo cliente, ya que tiene prioridad sobre el token del entorno. El comando `mail login` está reservado al flujo de código de dispositivo de Microsoft.
 
 ### Opción B: cuenta de servicio con delegación de todo el dominio (sin usuario)
 

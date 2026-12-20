@@ -55,9 +55,7 @@ def token_error(status: int, body: dict[str, Any], what: str) -> MailError:
     )
     hint = ""
     if body.get("error") == "invalid_grant":
-        hint = (
-            " El acceso venció o fue revocado: vuelve a iniciar sesión con `invoicebot mail login`."
-        )
+        hint = " El acceso venció o fue revocado. Renueva la autorización del buzón."
     elif body.get("error") in ("invalid_client", "unauthorized_client"):
         hint = " Revisa el client ID y el client secret."
     return MailError(f"{what}: {detail}.{hint}", auth=status in (400, 401))

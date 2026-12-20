@@ -1,5 +1,6 @@
 """Administración de la instalación. Solo sesiones de administrador sin límite de empresa."""
 
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -7,17 +8,23 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 
 from invoicebot.api.security import Principal, principal_dependency
-from invoicebot.application import insights
-from invoicebot.application.users import add_user
+from invoicebot.application import insights, scheduler
+from invoicebot.application.users import add_user, reset_password
 from invoicebot.context import AppContext
 from invoicebot.domain import access
+from invoicebot.domain.cron import CronError, parse_cron
 from invoicebot.errors import UserError
+from invoicebot.infrastructure.db.lock import run_lock
 
 router = APIRouter(prefix="/api/v1/admin", tags=["administración"])
 
 
 def require_admin(principal: Annotated[Principal, Depends(principal_dependency)]) -> Principal:
-    if not principal.can(access.ADMIN) or principal.company_ids is not None:
+    if (
+        principal.kind != "user"
+        or not principal.can(access.ADMIN)
+        or principal.company_ids is not None
+    ):
         raise HTTPException(403, "Se requiere un administrador de todas las empresas")
     return principal
 
@@ -37,6 +44,11 @@ class NewUser(AccessBody):
 
 class UpdateAccess(AccessBody):
     active: bool
+
+
+class ScheduleBody(BaseModel, extra="forbid"):
+    cron: str = Field(min_length=1, max_length=100, pattern=r"^[0-9*/ ,\-]+$")
+    enabled: bool
 
 
 def _check_access(ctx: AppContext, body: AccessBody) -> None:
@@ -88,6 +100,45 @@ def change_access(
         body.role,
         body.active,
         body.company_ids,
+    )
+    return {"ok": True}
+
+
+@router.post("/users/{user_id}/reset-password")
+def reset_user(request: Request, user_id: int, principal: Admin) -> dict[str, str]:
+    ctx: AppContext = request.app.state.context
+    user = ctx.users.get_by_id(user_id)
+    if not user:
+        raise HTTPException(404, "Usuario no encontrado")
+    if user_id == principal.user_id or user["auth_provider"] != "local" or not user["active"]:
+        raise HTTPException(409, "Selecciona otra cuenta local activa")
+    result = reset_password(ctx.users, user["username"])
+    ctx.logger.info("Contraseña de usuario #%s restablecida por %s", user_id, principal.signature)
+    return {"password": result.password}
+
+
+@router.put("/schedules/{name}")
+def update_schedule(
+    request: Request, name: str, body: ScheduleBody, principal: Admin
+) -> dict[str, bool]:
+    ctx: AppContext = request.app.state.context
+    cron = " ".join(body.cron.split())
+    try:
+        next_at = parse_cron(cron).next_after(datetime.now(UTC), ctx.config.timezone)
+    except CronError as error:
+        raise UserError(str(error)) from error
+    # Un tick concurrente podría volver a escribir la próxima fecha con el horario anterior.
+    with run_lock(ctx.db, scheduler.SCHEDULER_LOCK):
+        if not ctx.job_repository.set_schedule_enabled(
+            name, body.enabled, cron=cron, next_at=next_at if body.enabled else None
+        ):
+            raise HTTPException(404, "Programación no encontrada")
+    ctx.logger.info(
+        "Horario %s actualizado por %s (cron %s, activo %s)",
+        name,
+        principal.signature,
+        cron,
+        body.enabled,
     )
     return {"ok": True}
 
