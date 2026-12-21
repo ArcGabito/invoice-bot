@@ -38,12 +38,3 @@ def build_user_prompt(*, text: str, file_name: str, ocr: bool = False) -> str:
         f"Extrae los datos del siguiente comprobante (archivo: {name}).{origin}\n\n"
         f"<document>\n{safe}\n</document>"
     )
-
-
-def build_vision_prompt(*, file_name: str) -> str:
-    """Instrucción que acompaña a un documento adjunto (lectura con visión, sin OCR previo)."""
-    name = json.dumps(file_name, ensure_ascii=False)
-    return (
-        f"Extrae los datos del comprobante adjunto (archivo: {name}). "
-        "Es una imagen o un escaneo: lee solo lo que se ve con seguridad."
-    )

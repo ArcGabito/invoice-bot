@@ -1,4 +1,4 @@
-"""Proveedor local mediante la API HTTP de Ollama: los documentos no salen del equipo.
+"""Proveedor de extracción mediante la API HTTP de Ollama.
 
 Decisiones tomadas tras probar con modelos locales reales:
 - `think: false` por defecto: los modelos con razonamiento tardan minutos y pueden
@@ -65,6 +65,7 @@ class OllamaProvider:
         *,
         url: str,
         model: str,
+        api_key: str | None = None,
         think: bool = False,
         num_ctx: int = 8192,
         timeout_s: float = 600.0,
@@ -74,12 +75,21 @@ class OllamaProvider:
         self.model = model
         self.think = think
         self.num_ctx = num_ctx
-        self.client = client or httpx.Client(timeout=httpx.Timeout(timeout_s, connect=10.0))
+        self.client = client
+        self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self.timeout = httpx.Timeout(timeout_s, connect=10.0)
         self.json_schema = Extraction.model_json_schema()
 
     def _post(self, body: dict[str, Any]) -> httpx.Response:
         try:
-            return self.client.post(f"{self.url}/api/chat", json=body)
+            post = self.client.post if self.client else httpx.post
+            return post(
+                f"{self.url}/api/chat",
+                json=body,
+                headers=self.headers,
+                timeout=self.timeout,
+                follow_redirects=False,
+            )
         except httpx.HTTPError as error:
             raise ExtractionError(
                 f"No se pudo conectar con Ollama en {self.url}: {error}",
@@ -107,10 +117,10 @@ class OllamaProvider:
             # Modelos sin soporte de razonamiento rechazan el parámetro `think`.
             body.pop("think")
             res = self._post(body)
-        if res.status_code >= 400:
+        if not res.is_success:
             retryable = res.status_code >= 500 or res.status_code == 429
             raise ExtractionError(
-                f"Ollama respondió {res.status_code}: {res.text[:200]}",
+                f"Ollama respondió HTTP {res.status_code}",
                 kind="transient" if retryable else "provider_request",
                 retryable=retryable,
             )
@@ -118,7 +128,7 @@ class OllamaProvider:
             reply = parse_chat_response(res.text)
         except (RuntimeError, json.JSONDecodeError) as error:
             raise ExtractionError(
-                f"Respuesta de Ollama interrumpida: {error}", kind="transient", retryable=True
+                "Respuesta de Ollama interrumpida", kind="transient", retryable=True
             ) from error
         if reply.done_reason == "length":
             raise ExtractionError(
@@ -147,8 +157,9 @@ class OllamaProvider:
         return AiExtractionResult(data, reply.content, reply.model or self.model, reply.usage)
 
     def ping(self) -> str:
-        res = self.client.get(f"{self.url}/api/tags", timeout=5.0)
-        if res.status_code >= 400:
+        get = self.client.get if self.client else httpx.get
+        res = get(f"{self.url}/api/tags", timeout=5.0, headers=self.headers, follow_redirects=False)
+        if not res.is_success:
             raise RuntimeError(f"Ollama respondió {res.status_code}")
         names = [m["name"] for m in res.json().get("models", [])]
         if not any(n in (self.model, f"{self.model}:latest") for n in names):

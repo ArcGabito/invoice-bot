@@ -110,7 +110,8 @@
     <section id="servicios" hidden>
       <div class="grid">
         <article><h2>Estado de los servicios</h2><div id="services"></div>
-          <button id="check-ai">Comprobar conexión de IA</button>
+          <div class="ai-buttons"><button class="primary" id="edit-ai">Configurar IA</button>
+          <button id="check-ai">Comprobar conexión de IA</button></div>
         </article>
         <article><h2>Colas de trabajo</h2><div id="counts"></div><p>Incluye los trabajos activos y los finalizados en las últimas 24 horas.</p></article>
       </div>
@@ -120,7 +121,7 @@
 </main>
 {% macro modal(id,title,submit) %}
 <dialog id="{{ id }}" aria-labelledby="{{ id }}-title">
-  <form>
+  <form method="post">
     <h2 id="{{ id }}-title">{{ title }}</h2>
     {{ caller() }}
     <p class="form-error" role="alert"></p>
@@ -128,6 +129,25 @@
   </form>
 </dialog>
 {% endmacro %}
+{% call modal("ai-config","Proveedor de IA","Guardar cambios") %}
+  <p>Se aplica a todas las empresas desde el siguiente trabajo. Los documentos que requieran IA enviarán su texto al servicio elegido.</p>
+  <label>Proveedor<select name="provider">
+    <option value="ollama">Ollama</option>
+    <option value="azure">Azure AI Foundry</option>
+    <option value="compatible">API compatible con Chat Completions</option>
+  </select></label>
+  <label>Endpoint<input type="url" name="endpoint" required maxlength="512" autocomplete="off" spellcheck="false"></label>
+  <label><span id="model-label">Modelo</span><input name="model" required maxlength="128" autocomplete="off" spellcheck="false"></label>
+  <label>Autenticación<select name="auth">
+    <option value="none">Sin clave</option>
+    <option value="api_key">API key</option>
+    <option value="managed_identity">Identidad administrada de Azure</option>
+  </select></label>
+  <label id="ai-key-field">API key<input type="password" name="api_key" autocomplete="new-password" maxlength="4096"></label>
+  <p id="ai-hint"></p>
+  <button type="button" id="probe-ai">Probar sin guardar</button>
+  <p id="probe-result" role="status"></p>
+{% endcall %}
 {% call modal("schedule","Editar horario","Guardar horario") %}
   <label>Frecuencia<select name="preset">
     <option value="*/15 * * * *">Cada 15 minutos</option>

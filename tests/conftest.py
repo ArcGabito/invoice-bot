@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TODAY = "2026-10-31"
 
 _TABLES = (
+    "ai_settings",
     "portal_uploads",
     "portal_tokens",
     "supplier_contacts",
@@ -187,7 +188,6 @@ def build_deps(config: Config, repository: InvoiceRepository, **overrides: Any) 
         document_router=overrides.get("document_router")
         or DocumentRouter(min_text_chars=config.min_text_chars),
         ai_provider=overrides.get("ai_provider") or MockProvider(),
-        vision_extractor=overrides.get("vision_extractor"),
         today=overrides.get("today", TODAY),
         logger=logging.getLogger("invoicebot.tests"),
     )

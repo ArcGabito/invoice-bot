@@ -11,7 +11,7 @@
     "workerMaxReplicas": { "value": 5 },
     "apiMinReplicas": { "value": 1 },
     "deploySql": { "value": true },
-    "aiProvider": { "value": "anthropic" },
+    "aiProvider": { "value": "ollama" },
     "extraEnv": {
       "value": [
         { "name": "INVOICEBOT_RUN_EXPORT", "value": "xlsx" },

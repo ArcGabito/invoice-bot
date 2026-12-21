@@ -21,16 +21,8 @@ from dotenv import dotenv_values
 
 from invoicebot.errors import ConfigError
 
-EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 LOG_LEVELS = ("debug", "info", "warning", "error", "critical")
-DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5"
-
-
-@dataclass(frozen=True)
-class AnthropicConfig:
-    model: str
-    effort: str
-    api_key_set: bool
+AI_PROVIDERS = ("ollama", "azure", "compatible", "mock")
 
 
 @dataclass(frozen=True)
@@ -241,7 +233,7 @@ class ScheduleConfig:
 @dataclass(frozen=True)
 class Config:
     ai_provider: str
-    anthropic: AnthropicConfig
+    ai_override: bool
     ollama: OllamaConfig
     sunat: SunatConfig
     fx: FxConfig
@@ -498,22 +490,13 @@ def load_config(
     )
 
     provider = str(
-        overrides.get("ai_provider") or r.text("INVOICEBOT_AI_PROVIDER") or "anthropic"
+        overrides.get("ai_provider") or r.text("INVOICEBOT_AI_PROVIDER") or "ollama"
     ).lower()
-    if provider not in ("anthropic", "ollama", "mock"):
-        r.errors.append(
-            f"INVOICEBOT_AI_PROVIDER: usa anthropic | ollama | mock (recibido: {provider!r})"
-        )
-        provider = "mock"
-
+    if provider not in AI_PROVIDERS:
+        r.errors.append("INVOICEBOT_AI_PROVIDER requiere ollama, azure, compatible o mock")
     config = Config(
         ai_provider=provider,
-        anthropic=AnthropicConfig(
-            model=r.text("INVOICEBOT_ANTHROPIC_MODEL", DEFAULT_ANTHROPIC_MODEL)
-            or DEFAULT_ANTHROPIC_MODEL,
-            effort=r.choice("INVOICEBOT_ANTHROPIC_EFFORT", "medium", EFFORT_LEVELS),
-            api_key_set=r.is_set("ANTHROPIC_API_KEY"),
-        ),
+        ai_override=bool(overrides.get("ai_provider")),
         ollama=OllamaConfig(
             url=r.url("INVOICEBOT_OLLAMA_URL") or "http://127.0.0.1:11434",
             model=r.text("INVOICEBOT_OLLAMA_MODEL", "qwen3.5:4b") or "qwen3.5:4b",
@@ -612,7 +595,7 @@ def load_config(
             interval_hours=r.integer("INVOICEBOT_BACKUP_INTERVAL_HOURS", 24, 1, 24 * 365),
         ),
         ocr=OcrConfig(
-            engine=r.choice("INVOICEBOT_OCR_ENGINE", "tesseract", ("tesseract", "claude", "none")),
+            engine=r.choice("INVOICEBOT_OCR_ENGINE", "tesseract", ("tesseract", "none")),
             languages=ocr_languages or ("spa", "eng"),
             max_pages=r.integer("INVOICEBOT_OCR_MAX_PAGES", 3, 1, 20),
             scale=r.number("INVOICEBOT_OCR_SCALE", 3.0, 1.0, 6.0),

@@ -1,10 +1,10 @@
 """Administración de la instalación. Solo sesiones de administrador sin límite de empresa."""
 
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.exc import IntegrityError
 
 from invoicebot.api.security import Principal, principal_dependency
@@ -13,7 +13,14 @@ from invoicebot.application.users import add_user, reset_password
 from invoicebot.context import AppContext
 from invoicebot.domain import access
 from invoicebot.domain.cron import CronError, parse_cron
-from invoicebot.errors import UserError
+from invoicebot.errors import ExtractionError, LockedError, UserError
+from invoicebot.infrastructure.ai.factory import create_ai_provider
+from invoicebot.infrastructure.ai.settings import (
+    AISettings,
+    normalize_endpoint,
+    save_settings,
+    validate,
+)
 from invoicebot.infrastructure.db.lock import run_lock
 
 router = APIRouter(prefix="/api/v1/admin", tags=["administración"])
@@ -169,12 +176,15 @@ def services(request: Request, _: Admin) -> dict[str, Any]:
     except Exception:
         queue_ok = False
     config = ctx.config
-    model = {"ollama": config.ollama.model, "anthropic": config.anthropic.model}
+    active = ctx.ai_settings
     return {
         "queue": config.queue.backend,
         "queue_ok": queue_ok,
-        "provider": config.ai_provider,
-        "model": model.get(config.ai_provider),
+        "provider": active.provider,
+        "model": active.model,
+        "ai": active.public(),
+        "ollama_base": normalize_endpoint("ollama", config.ollama.url, config),
+        "ollama_model": config.ollama.model,
         "sunat": config.sunat.enabled,
         "mail": config.mail.provider,
         "sso": config.oidc.enabled,
@@ -182,13 +192,60 @@ def services(request: Request, _: Admin) -> dict[str, Any]:
     }
 
 
-@router.post("/check-ai")
-def check_ai(request: Request, _: Admin) -> dict[str, bool]:
+class AISettingsBody(BaseModel, extra="forbid"):
+    provider: Literal["ollama", "azure", "compatible"]
+    endpoint: str = Field(min_length=1, max_length=512)
+    model: str = Field(min_length=1, max_length=128)
+    auth: Literal["none", "api_key", "managed_identity"]
+    api_key: SecretStr | None = Field(default=None, max_length=4096)
+    revision: int = Field(ge=0)
+
+    def resolve(self, request: Request, ctx: AppContext) -> AISettings:
+        active = ctx.ai_settings
+        if self.revision != active.revision:
+            raise LockedError("Otro administrador modificó la configuración. Vuelve a cargarla.")
+        endpoint = normalize_endpoint(self.provider, self.endpoint, ctx.config)
+        key = None
+        if self.auth == "api_key":
+            if request.url.scheme != "https" and request.url.hostname not in (
+                "localhost",
+                "127.0.0.1",
+                "::1",
+            ):
+                raise HTTPException(403, "Abre el panel por HTTPS para gestionar claves")
+            key = self.api_key.get_secret_value().strip() if self.api_key else None
+            if not key and (self.provider, endpoint) == (active.provider, active.endpoint):
+                key = active.api_key
+        elif self.api_key:
+            raise UserError("Elige autenticación por API key para enviar una clave")
+        candidate = AISettings(
+            self.provider, endpoint, self.model.strip(), self.auth, key, self.revision
+        )
+        validate(candidate, ctx.config)
+        return candidate
+
+
+@router.put("/ai")
+def configure_ai(request: Request, body: AISettingsBody, principal: Admin) -> dict[str, bool]:
     ctx: AppContext = request.app.state.context
-    if ctx.config.ai_provider == "mock":
+    settings = body.resolve(request, ctx)
+    save_settings(ctx.db, ctx.config, settings, principal.signature)
+    ctx.logger.info(
+        "Configuración de IA actualizada por %s (%s)", principal.signature, settings.provider
+    )
+    return {"ok": True}
+
+
+@router.post("/check-ai")
+def check_ai(request: Request, _: Admin, body: AISettingsBody | None = None) -> dict[str, bool]:
+    ctx: AppContext = request.app.state.context
+    settings = body.resolve(request, ctx) if body else ctx.ai_settings
+    if settings.provider == "mock":
         raise HTTPException(409, "El proveedor de IA está en modo simulado")
     try:
-        ctx.ai_provider.ping()
+        create_ai_provider(ctx.config, settings).ping()
+    except ExtractionError as error:
+        raise HTTPException(503, error.message) from error
     except Exception as error:
         raise HTTPException(
             503, "No se pudo verificar el proveedor y modelo configurados"

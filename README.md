@@ -4,7 +4,7 @@
 
 **Aplicación web de cuentas por pagar para empresas peruanas.** InvoiceBot se ejecuta en contenedores Linux. El equipo trabaja desde el navegador en [Administración](docs/administracion.md) (`/admin`), la bandeja de revisión (`/`) y el portal de proveedores (`/portal`).
 
-Recibe comprobantes por correo, API, carga web o carpeta compartida. Lee XML UBL directamente y procesa PDF e imágenes mediante OCR e IA con Ollama o Claude. Valida RUC, IGV, totales, detracciones y tipo de cambio, verifica el estado en SUNAT y detecta duplicados. Guarda la trazabilidad en SQL Server o Azure SQL y permite revisar los casos dudosos antes de exportarlos.
+Recibe comprobantes por correo, API, carga web o carpeta compartida. Lee XML UBL directamente y procesa PDF e imágenes mediante OCR e IA con Ollama, Azure AI Foundry o un endpoint compatible. Valida RUC, IGV, totales, detracciones y tipo de cambio, verifica el estado en SUNAT y detecta duplicados. Guarda la trazabilidad en SQL Server o Azure SQL y permite revisar los casos dudosos antes de exportarlos.
 
 **Elige un destino para la misma imagen Linux** y sigue su guía.
 
@@ -18,7 +18,9 @@ En una instalación nueva configura `INVOICEBOT_BOOTSTRAP_TOKEN` en la API, apli
 
 **El problema que resuelve**: en un área contable, registrar cada comprobante de proveedor a mano (descargarlo del correo, teclear RUC, serie, importes, validar en SUNAT, calcular la detracción, convertir dólares) toma minutos por documento y es donde se cuelan los errores que luego observa SUNAT: facturas anuladas, RUC no habidos, IGV mal calculado, duplicados pagados dos veces.
 
-## Estado: v1.1.0
+## Estado de desarrollo sobre v1.1.0
+
+La selección de IA en el panel requiere la migración 012 y una imagen construida con estos cambios. La extracción con Ollama se probó con un PDF sintético. Queda pendiente validar Foundry con un recurso real.
 
 La versión 1.0 es la migración completa a Python de la 0.6 (Node.js, etiqueta `v0.6.0-node`). Mismas reglas, mismos comandos, mismas variables de entorno y **mismo esquema de base de datos**: una instalación existente se actualiza sin perder datos ni contraseñas de usuarios.
 
@@ -26,8 +28,8 @@ La versión 1.0 es la migración completa a Python de la 0.6 (Node.js, etiqueta 
 | --- | --- |
 | Escaneo de carpetas (XML, PDF, PNG, JPG), SHA-256 e idempotencia | ✅ |
 | Comprobantes electrónicos SUNAT en XML UBL 2.1, sin IA; PDF vinculado a su XML; CDR omitido | ✅ |
-| Extracción con IA: Claude (salida estructurada + respaldo del servidor), Ollama local o simulado | ✅ |
-| OCR de escaneos y fotos: Tesseract local o visión de Claude | ✅ |
+| Extracción con IA: Ollama, Azure AI Foundry y Chat Completions con JSON Schema | ✅ |
+| OCR de escaneos y fotos: Tesseract en el contenedor | ✅ |
 | Validación: RUC (módulo 11), fechas, serie, aritmética tributaria, IGV 18 % y 10,5 % | ✅ |
 | Proveedores del exterior (tipo 91), anticipos, detracciones (SPOT) y tipo de cambio de SUNAT | ✅ |
 | Duplicados exactos y por clave de negocio, con candado en SQL Server | ✅ |
@@ -70,20 +72,20 @@ Sin Redis (`INVOICEBOT_QUEUE_BACKEND=inline`), todo corre en un proceso con `inv
 src/invoicebot/
   domain/          reglas puras: normalización, validación, detracciones, SUNAT, duplicados
   application/     casos de uso: procesar, escanear, reintentar, revisar, exportar, ciclo RPA
-  infrastructure/  SQL Server (SQLAlchemy 2.0 ORM), UBL, PDF (PDFium), OCR, Claude/Ollama, SUNAT, correo, Excel, colas
+  infrastructure/  SQL Server (SQLAlchemy 2.0 ORM), UBL, PDF (PDFium), OCR, Ollama/Foundry, SUNAT, correo, Excel, colas
   api/             FastAPI, panel web, bandeja de revisión, portal y autenticación
   cli.py           Typer para automatización, migraciones y mantenimiento
 ```
 
 ## Administración y despliegue
 
-El [panel web](docs/administracion.md) incluye indicadores por empresa y mes, carga de comprobantes, registro de empresas, roles, restablecimiento de contraseñas, programación de tareas, reintentos y diagnóstico de IA. Las credenciales de infraestructura se gestionan en el entorno del despliegue.
+El [panel web](docs/administracion.md) incluye indicadores por empresa y mes, carga de comprobantes, registro de empresas, roles, restablecimiento de contraseñas, programación de tareas, reintentos y diagnóstico de IA. En **Servicios → Configurar IA** puedes elegir proveedor, URL, modelo y autenticación, probarlos y guardarlos para todos los workers. Consulta la [guía de IA](docs/administracion.md#configurar-la-ia). Las credenciales de infraestructura se gestionan en el entorno del despliegue.
 
 La imagen se ejecuta con UID 10001 e incluye ODBC 18 y Tesseract con español. El mismo contenedor admite los comandos `serve`, `worker`, `scheduler`, `schedule tick`, `db migrate` y `run`. Los procesos comparten SQL, Redis y el volumen `/data`. Expón únicamente la aplicación web por HTTPS.
 
 ### Migrar una instalación anterior
 
-Conserva la base y haz una copia antes de migrar. Configura el acceso por TCP con `INVOICEBOT_DB_AUTH=sql` y credenciales propias del servicio o utiliza `managed-identity` en Azure. Traslada los directorios de entrada y exportaciones al almacenamiento persistente. Configura el correo como se indica en la [guía de buzones](docs/correo-empresa.md). Detén el programador anterior antes de arrancar el nuevo. Las cuentas existentes siguen siendo válidas y el asistente queda cerrado.
+Conserva la base y haz una copia antes de migrar. Para actualizar desde una versión con Claude, retira las variables de Anthropic y configura `INVOICEBOT_AI_PROVIDER=ollama` e `INVOICEBOT_OCR_ENGINE=tesseract`. Aplica la migración 012 para habilitar la configuración de IA compartida. Configura el acceso por TCP con `INVOICEBOT_DB_AUTH=sql` y credenciales propias del servicio o utiliza `managed-identity` en Azure. Traslada los directorios de entrada y exportaciones al almacenamiento persistente. Configura el correo como se indica en la [guía de buzones](docs/correo-empresa.md). Detén el programador anterior antes de arrancar el nuevo. Las cuentas existentes siguen siendo válidas y el asistente queda cerrado.
 
 ## CLI
 

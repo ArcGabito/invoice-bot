@@ -591,4 +591,22 @@ M011 = Migration(
     ),
 )
 
-V1_MIGRATIONS = (M005, M006, M007, M008, M009, M010, M011)
+M012 = Migration(
+    12,
+    "012_ai_settings",
+    (
+        """CREATE TABLE ai_settings (
+        id INT NOT NULL PRIMARY KEY CHECK (id = 1),
+        revision INT NOT NULL,
+        provider NVARCHAR(20) NOT NULL,
+        endpoint NVARCHAR(512) NOT NULL,
+        model NVARCHAR(128) NOT NULL,
+        auth NVARCHAR(20) NOT NULL,
+        encrypted_key VARCHAR(MAX) NULL,
+        updated_by NVARCHAR(100) NOT NULL,
+        updated_at DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME()
+        )""",
+    ),
+)
+
+V1_MIGRATIONS = (M005, M006, M007, M008, M009, M010, M011, M012)

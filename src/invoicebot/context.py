@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from invoicebot.application.deps import Deps
-from invoicebot.application.ports import AiProvider, MailSource, VisionExtractor
+from invoicebot.application.ports import AiProvider, MailSource
 from invoicebot.application.run_bot import BackupStep, BotRunResult, run_bot
 from invoicebot.config import Config, load_config
 from invoicebot.errors import ConfigError
@@ -25,6 +25,7 @@ from invoicebot.logging_setup import configure_logging
 
 if TYPE_CHECKING:
     from invoicebot.application.jobs import JobQueue, Jobs
+    from invoicebot.infrastructure.ai.settings import AISettings
     from invoicebot.infrastructure.db.company_repository import CompanyRepository
     from invoicebot.infrastructure.db.job_repository import JobRepository
     from invoicebot.infrastructure.queue import RateLimiter
@@ -45,6 +46,8 @@ class AppContext:
         self._logger = logger
         self._schema_checked = False
         self._schema_lock = threading.Lock()
+        self._ai_lock = threading.Lock()
+        self._ai_cache: tuple[AISettings, AiProvider] | None = None
         self._limiters: dict[str, RateLimiter] = {}
         self._limiters_lock = threading.Lock()
 
@@ -138,17 +141,25 @@ class AppContext:
             min_text_chars=self.config.min_text_chars, ocr_engine=create_ocr_engine(self.config)
         )
 
-    @cached_property
+    @property
+    def ai_settings(self) -> AISettings:
+        from invoicebot.infrastructure.ai.settings import defaults, read_settings
+
+        if self.config.ai_override:
+            return defaults(self.config)
+        self.ensure_schema()
+        return read_settings(self.db, self.config)
+
+    @property
     def ai_provider(self) -> AiProvider:
         from invoicebot.infrastructure.ai.factory import create_ai_provider
 
-        return create_ai_provider(self.config)
-
-    @cached_property
-    def vision_extractor(self) -> VisionExtractor | None:
-        from invoicebot.infrastructure.ai.factory import create_vision_extractor
-
-        return create_vision_extractor(self.config)  # type: ignore[return-value]
+        settings = self.ai_settings
+        # Conserva la caché de tokens de la identidad administrada mientras siga vigente.
+        with self._ai_lock:
+            if self._ai_cache is None or self._ai_cache[0] != settings:
+                self._ai_cache = (settings, create_ai_provider(self.config, settings))
+            return self._ai_cache[1]
 
     @property
     def deps(self) -> Deps:
@@ -157,7 +168,6 @@ class AppContext:
             repository=self.repository,
             document_router=self.document_router,
             ai_provider=self.ai_provider,
-            vision_extractor=self.vision_extractor,
             today=self.config.today(),
             logger=self.logger,
             extra=self._hooks(),
@@ -226,7 +236,6 @@ class AppContext:
             repository=self.repository,
             document_router=_NoRouter(),
             ai_provider=_NoAi(),
-            vision_extractor=None,
             today=self.config.today(),
             logger=self.logger,
         )
@@ -361,30 +370,17 @@ class AppContext:
                 )
             return self._limiters[name]
 
-    @cached_property
-    def _limited_ai(self) -> tuple[Any, Any]:
-        from invoicebot.infrastructure.queue.limits import RateLimited
-
-        limiter = self.rate_limiter("ai")
-        vision = self.vision_extractor
-        return (
-            RateLimited(self.ai_provider, limiter, ("extract",)),
-            RateLimited(vision, limiter, ("extract", "extract_from_file")) if vision else None,
-        )
-
     @property
     def worker_deps(self) -> Deps:
-        """Dependencias de las tareas: la IA y la visión pasan por el límite de llamadas.
+        """Cada trabajo toma la configuración vigente, incluso en workers de larga duración."""
+        from invoicebot.infrastructure.queue.limits import RateLimited
 
-        Es una propiedad (no se guarda): un worker vive días y la fecha cambia.
-        """
-        ai, vision = self._limited_ai
+        ai = RateLimited(self.ai_provider, self.rate_limiter("ai"), ("extract",))
         return Deps(
             config=self.config,
             repository=self.repository,
             document_router=self.document_router,
             ai_provider=ai,
-            vision_extractor=vision,
             today=self.config.today(),
             logger=self.logger,
             extra=self._hooks(),

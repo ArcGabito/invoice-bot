@@ -15,7 +15,7 @@
 //
 //   az group create -n rg-invoicebot -l eastus2
 //   az deployment group create -g rg-invoicebot -f deploy/azure/main.bicep \
-//     -p deploy/azure/main.parameters.json -p anthropicApiKey=$ANTHROPIC_API_KEY
+//     -p deploy/azure/main.parameters.json -p aiProvider=azure aiEndpoint=$INVOICEBOT_AZURE_ENDPOINT aiModel=$INVOICEBOT_AZURE_MODEL
 //
 // Guía completa: docs/despliegue-azure.md
 
@@ -81,13 +81,19 @@ param deploySql bool = true
 param existingSqlServer string = ''
 param databaseName string = 'invoicebot'
 
-@description('Clave de API de Anthropic (Claude).')
-@secure()
-param anthropicApiKey string = ''
+@description('Proveedor inicial. Los ajustes del panel tienen prioridad.')
+@allowed(['ollama', 'azure', 'compatible', 'mock'])
+param aiProvider string = 'ollama'
 
-@description('Proveedor de IA: anthropic | ollama | mock.')
-@allowed(['anthropic', 'ollama', 'mock'])
-param aiProvider string = 'anthropic'
+@description('URL base de Azure AI Foundry o de la API compatible.')
+param aiEndpoint string = ''
+param aiModel string = ''
+@description('Orígenes adicionales de confianza para Ollama y Chat Completions, separados por comas.')
+param aiAllowedOrigins string = ''
+@secure()
+param aiApiKey string = ''
+@secure()
+param aiSettingsKey string = ''
 
 @description('URL de Ollama accesible desde Container Apps por red privada.')
 param ollamaUrl string = ''
@@ -265,7 +271,8 @@ var registries = empty(registryServer) ? [] : [
 ]
 
 var baseSecrets = concat(
-  aiProvider == 'anthropic' && !empty(anthropicApiKey) ? [{ name: 'anthropic-api-key', value: anthropicApiKey }] : [],
+  !empty(aiApiKey) ? [{ name: 'ai-api-key', value: aiApiKey }] : [],
+  !empty(aiSettingsKey) ? [{ name: 'ai-settings-key', value: aiSettingsKey }] : [],
   empty(registryServer) ? [] : [{ name: 'registry-password', value: registryPassword }],
   queueMode ? [{ name: 'redis-url', value: effectiveRedisUrl }] : [],
   useManagedRedis ? [{ name: 'redis-password', value: redisPassword }] : [],
@@ -279,14 +286,20 @@ var env = concat(
     { name: 'INVOICEBOT_DB_AUTH', value: 'managed-identity' }
     { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
     { name: 'INVOICEBOT_AI_PROVIDER', value: aiProvider }
+    { name: 'INVOICEBOT_AI_ALLOWED_ORIGINS', value: aiAllowedOrigins }
     { name: 'INVOICEBOT_PUBLIC_URL', value: empty(publicUrl) ? 'https://${name}-api.${environmentResource.properties.defaultDomain}' : publicUrl }
     // Un ciclo con facturas observadas es normal: no se marca la ejecución del Job como fallida.
     { name: 'INVOICEBOT_RUN_PARTIAL_EXIT_CODE', value: '0' }
     { name: 'INVOICEBOT_SERVE_COOKIE_SECURE', value: 'true' }
     { name: 'INVOICEBOT_LOG_FORMAT', value: 'json' }
   ],
-  aiProvider == 'anthropic' && !empty(anthropicApiKey) ? [{ name: 'ANTHROPIC_API_KEY', secretRef: 'anthropic-api-key' }] : [],
-  aiProvider == 'ollama' ? [
+  !empty(aiSettingsKey) ? [{ name: 'INVOICEBOT_AI_SETTINGS_KEY', secretRef: 'ai-settings-key' }] : [],
+  !empty(aiApiKey) && aiProvider != 'mock' ? [{ name: 'INVOICEBOT_${toUpper(aiProvider)}_API_KEY', secretRef: 'ai-api-key' }] : [],
+  contains(['azure','compatible'], aiProvider) ? [
+    { name: 'INVOICEBOT_${toUpper(aiProvider)}_ENDPOINT', value: aiEndpoint }
+    { name: 'INVOICEBOT_${toUpper(aiProvider)}_MODEL', value: aiModel }
+  ] : [],
+  aiProvider == 'ollama' || !empty(ollamaUrl) ? [
     { name: 'INVOICEBOT_OLLAMA_URL', value: ollamaUrl }
     { name: 'INVOICEBOT_OLLAMA_MODEL', value: ollamaModel }
   ] : [],

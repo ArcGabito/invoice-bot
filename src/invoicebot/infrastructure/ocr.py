@@ -118,7 +118,7 @@ def tesseract_available(command: str | None = None) -> bool:
 
 
 def create_ocr_engine(config: Config) -> OcrEngine | None:
-    """Motor local de OCR (la visión de Claude no es un motor de OCR: ver factory de IA)."""
+    """Motor local de OCR."""
     if config.ocr.engine != "tesseract":
         return None
     return TesseractOcr(

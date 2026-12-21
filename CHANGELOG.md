@@ -6,6 +6,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ### Añadido
 
+- Configuración web de Ollama, Azure AI Foundry y endpoints compatibles con Chat Completions, con prueba previa, API keys cifradas y recarga de los workers. La migración 012 guarda la configuración en SQL.
+- Se retiró el SDK de Anthropic y la visión de Claude. Utiliza Tesseract para los escaneos.
+
 - [Panel web de administración](docs/administracion.md) con indicadores, carga de documentos, gestión de accesos, trabajos y diagnóstico de IA.
 - Prueba opcional de extracción con Ollama real. Configuración de Ollama, URL pública y subred de infraestructura en Azure Container Apps y GitHub Actions.
 - [Ficha tributaria del proveedor](docs/cumplimiento-tributario.md#consulta-de-ruc-y-padrones) por CLI y API, con caché opcional de Redis, precarga por tarea y visibilidad por empresa.

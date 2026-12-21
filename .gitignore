@@ -55,3 +55,6 @@ bin/
 /.claude/
 .DS_Store
 Thumbs.db
+
+# Clave local de cifrado de proveedores de IA
+.ai-settings.key

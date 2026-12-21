@@ -34,3 +34,5 @@ scripts/
 *.bak
 *.pem
 *.pfx
+
+**/.ai-settings.key

@@ -80,7 +80,7 @@ article { padding: 21px 23px; border-radius: 14px; border: 1px solid var(--line)
 .ring strong { color: #182743; font-size: 28px; line-height: 1.25; }
 .ring circle { fill: none; stroke: var(--dot,#ebeff5); stroke-width: 13; }
 .pair { font-size: 13px; color: var(--muted); padding: 11px 0; border-bottom: 1px solid #edf0f5; }
-.pair strong { color: #243759; text-align: right; font-weight: 600; }
+.pair strong { overflow-wrap: anywhere; color: #243759; text-align: right; font-weight: 600; }
 .pair:last-child { border: 0; }
 #breakdown .pair { padding: 6px 0; border: 0; }
 .row { flex-wrap: wrap; }
@@ -105,6 +105,10 @@ p, .empty { color: var(--muted); font-size: 13px; margin: 14px 0; }
 footer { margin-top: 22px; color: var(--muted); font-size: 12px; }
 dialog { width: min(94vw,440px); padding: 26px; border: none; border-radius: 16px; color: inherit; box-shadow: 0 15px 70px #10234936; }
 dialog::backdrop { background: #0b183a70; }
+#ai-config { width: min(94vw, 510px); }
+#ai-config p { line-height: 1.45; font-size: 13px; margin: 8px 0 14px; }
+#ai-config .actions, .ai-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+#probe-result { color: #18745c; }
 dialog h2 { font-size: 19px; margin-bottom: 18px; }
 label { display: block; font-size: 13px; font-weight: 550; margin-bottom: 14px; }
 label:has([type=checkbox]) { display: flex; margin: 10px 0; }

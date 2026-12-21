@@ -19,7 +19,8 @@ classifiers = [
   "Natural Language :: Spanish",
 ]
 dependencies = [
-  "anthropic>=2.12",
+  "azure-identity>=1.20,<2",
+  "cryptography>=44",
   "defusedxml>=0.7",
   "dramatiq[redis]>=2.2",
   "fastapi>=0.165",
@@ -48,6 +49,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+  "httpx2>=2.16,<3",
   "mypy>=1.18",
   "pytest>=8.4",
   "pytest-cov>=6.2",
