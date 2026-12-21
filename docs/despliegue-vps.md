@@ -126,6 +126,8 @@ Omite el perfil `sql` y la creación inicial con `db init`. Con la base y la cue
 
 ## Actualizar
 
+Puedes [ensayar la actualización y la recuperación con datos sintéticos](operacion.md#ensayo-local-con-docker) en un host Docker de pruebas antes de cambiar la imagen del VPS.
+
 ```bash
 git pull
 docker compose pull            # o: docker compose build

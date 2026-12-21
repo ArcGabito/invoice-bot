@@ -38,7 +38,7 @@ class ChatProvider:
     def _headers(self) -> dict[str, str]:
         if self.credential:
             try:
-                token = self.credential.get_token("https://cognitiveservices.azure.com/.default")
+                token = self.credential.get_token("https://ai.azure.com/.default")
             except Exception as error:
                 raise ExtractionError(
                     "No se pudo autenticar la identidad administrada en Azure", kind="provider_auth"

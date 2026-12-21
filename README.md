@@ -20,7 +20,7 @@ En una instalación nueva configura `INVOICEBOT_BOOTSTRAP_TOKEN` en la API, apli
 
 ## Estado de desarrollo sobre v1.1.0
 
-La selección de IA en el panel requiere la migración 012 y una imagen construida con estos cambios. La extracción con Ollama se probó con un PDF sintético. Queda pendiente validar Foundry con un recurso real.
+La selección de IA en el panel requiere la migración 012 y una imagen construida con estos cambios. Se probó la extracción con Ollama y la [actualización y recuperación en Docker local](docs/operacion.md#ensayo-local-con-docker). Quedan pendientes la [prueba de Foundry con identidad administrada](docs/despliegue-azure.md#verificar-la-identidad-administrada) y la validación operativa en cada destino cloud.
 
 La versión 1.0 es la migración completa a Python de la 0.6 (Node.js, etiqueta `v0.6.0-node`). Mismas reglas, mismos comandos, mismas variables de entorno y **mismo esquema de base de datos**: una instalación existente se actualiza sin perder datos ni contraseñas de usuarios.
 
@@ -102,6 +102,7 @@ Conserva la base y haz una copia antes de migrar. Para actualizar desde una vers
 | `invoicebot approve <id>` · `correct <id> campo=valor…` · `reject <id> -r motivo` · `reopen <id>` · `resolve <incidencia>` | Revisión con auditoría. |
 | `invoicebot export --month 2026-10 --xlsx` | Exporta a Excel o CSV ([formato](docs/csv-format.md)). |
 | `invoicebot retry --failed` · `retry --pending` | Reintentos y recuperación de ejecuciones interrumpidas. |
+| `invoicebot --json verify-ai [--require-azure-identity]` | Valida ocho campos de una factura ficticia con la IA activa. La opción exige Foundry con identidad administrada. |
 | `invoicebot verify-sunat [--month] [--force]` | Consulta integrada de SUNAT. |
 | `invoicebot taxpayers show <ruc>` | [Estado reciente del RUC y padrones locales](docs/cumplimiento-tributario.md#consulta-de-ruc-y-padrones). |
 | `invoicebot fx set 15/10/2026 3.750` · `fx fetch` · `fx import tc.csv` · `fx list` | Tipo de cambio. |
