@@ -205,47 +205,72 @@ class SpotPayment:
 def spot_payment_file(
     *, buyer_ruc: str, buyer_name: str, lot: str, payments: Sequence[SpotPayment]
 ) -> str:
-    """Archivo de depósito masivo de detracciones (texto de ancho fijo).
+    """SUNAT, instructivo de pago masivo v3, 5.3.1 caso 1 (adquirente, internet)."""
+    from invoicebot.domain.ruc import validate_ruc
 
-    Cabecera: ``*`` + RUC del adquirente (11) + razón social (35) + número de lote (6,
-    AANNNN) + importe total en soles enteros (15). Detalle por comprobante: tipo de
-    documento del proveedor (``6`` = RUC) + RUC (11) + razón social (35) + proforma (9
-    ceros) + código del bien o servicio (3) + cuenta del Banco de la Nación (11) +
-    importe en soles enteros (15) + tipo de operación (2, ``01``) + periodo (6) + tipo de
-    comprobante (2) + serie (4) + número (8).
+    def require(pattern: str, value: str, name: str) -> None:
+        if not re.fullmatch(pattern, value or "", re.ASCII):
+            raise ValueError(f"Formato incorrecto de {name}")
 
-    > Layout de la guía de depósitos masivos de SUNAT conocida a esta versión: verifícalo
-    > con la guía vigente antes de subir el archivo.
-    """
-    if not re.fullmatch(r"\d{6}", lot):
-        raise ValueError("El lote son 6 dígitos: año (2) y correlativo (4), p. ej. 260001")
-
-    def text(value: str, size: int) -> str:
-        plain = unicodedata.normalize("NFD", value or "")
-        plain = "".join(c for c in plain if not unicodedata.combining(c)).upper()
-        return re.sub(r"[^A-Z0-9 &.,-]", " ", plain)[:size].ljust(size)
-
-    def amount(cents: int) -> str:
-        return str(detraction_deposit_amount(cents) // 100).zfill(15)
-
-    total = sum(detraction_deposit_amount(p.amount_cents) for p in payments)
-    lines = [f"*{buyer_ruc}{text(buyer_name, 35)}{lot}{str(total // 100).zfill(15)}"]
+    require(r"[0-9]{6}", lot, "lote AANNNN")
+    if not payments or not validate_ruc(buyer_ruc).valid:
+        raise ValueError("Se necesitan un adquirente válido y al menos una detracción")
+    plain = unicodedata.normalize("NFD", buyer_name.upper())
+    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    name = re.sub(r"[^A-Z0-9 &.,-]", " ", plain).strip()[:35]
+    if not name:
+        raise ValueError("Falta la razón social del adquirente")
+    total = 0
+    details = []
+    seen = set()
     for p in payments:
-        lines.append(
+        account = re.sub(r"[- ]", "", p.account)
+        require(r"[0-9]{11}", account, "cuenta de detracciones")
+        require(r"[0-9]{1,3}", p.service_code, "código de bien o servicio")
+        require(r"[0-9]{4}(0[1-9]|1[0-2])", p.period, "periodo")
+        if p.period < "200409" or p.period > date.today().strftime("%Y%m"):
+            raise ValueError("Periodo fuera del rango de depósitos")
+        if not validate_ruc(p.supplier_ruc).valid or not int(p.service_code) or not int(account):
+            raise ValueError("Revisa RUC, código y cuenta del proveedor")
+        require(r"[A-Z0-9]{1,4}", p.series.upper(), "serie")
+        require(r"[0-9]+", p.number, "número")
+        kind = "01" if p.document_type in ("08", "12") else p.document_type
+        require(r"01|03", kind, "tipo de comprobante para la operación 01")
+        series = p.series.upper()
+        if p.document_type == "01":
+            require(r"[0-9]{1,4}|E001|F[A-Z0-9]{3}", series, "serie de factura")
+        elif kind == "03":
+            if int(p.service_code) != 40:
+                raise ValueError("Solo se admite boleta para el bien 040 en este perfil")
+            require(r"[0-9]{1,4}|B[A-Z0-9]{3}", series, "serie de boleta")
+        else:
+            require(r"[0-9]{1,4}", series, "serie de nota o ticket")
+        amount = detraction_deposit_amount(p.amount_cents)
+        total += amount
+        if amount <= 0 or total >= 10**15:
+            raise ValueError("Importe de detracción fuera de rango")
+        doc = kind + p.series.upper().zfill(4) + p.number.zfill(8)[-8:]
+        key = (p.supplier_ruc, doc)
+        if key in seen:
+            raise ValueError("Comprobante repetido en el lote")
+        seen.add(key)
+        details.append(
             "6"
             + p.supplier_ruc
-            + text(p.supplier_name, 35)
+            + " " * 35
             + "0" * 9
-            + p.service_code.zfill(3)[:3]
-            + re.sub(r"\D", "", p.account).zfill(11)[-11:]
-            + amount(p.amount_cents)
+            + p.service_code.zfill(3)
+            + account
+            + f"{amount:015d}"
             + "01"
             + p.period
-            + p.document_type.zfill(2)
-            + p.series.upper()[:4].rjust(4, "0")
-            + p.number.lstrip("0").zfill(8)[-8:]
+            + doc
         )
-    return "\r\n".join(lines) + "\r\n"
+    header = f"*{buyer_ruc}{name:35}{lot}{total:015d}"
+    content = "\r\n".join([header, *details]) + "\r\n"
+    if len(content.encode("ascii")) > 200_000:
+        raise ValueError("El archivo supera 200 000 bytes. Divide el lote.")
+    return content
 
 
 # --- Retenciones del IGV ------------------------------------------------------------------

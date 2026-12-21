@@ -49,7 +49,9 @@ La versión 1.0 es la migración completa a Python de la 0.6 (Node.js, etiqueta 
 | **Cumplimiento tributario**: cuadre con la propuesta del SIRE, reverificación antes del cierre, detracciones, retenciones y plazo del crédito fiscal ([guía](docs/cumplimiento-tributario.md)) | ✅ 1.1 |
 | **uv** (`uv.lock`) para dependencias reproducibles en desarrollo, Docker y CI | ✅ 1.1 |
 
-El plan por fases (multiempresa, aprobaciones, SIRE, pagos, portal de proveedores) está en [ROADMAP.md](ROADMAP.md).
+En [Revisión](docs/cuentas-por-pagar.md#sugerencia-de-cuenta) puedes pedir una cuenta a la IA y confirmarla. La CLI y la API exportan [asientos para Siscont](docs/cuentas-por-pagar.md#siscont). La [guía tributaria](docs/cumplimiento-tributario.md) explica cómo programar la propuesta SIRE, preparar ajustes, regenerar lotes SPOT y firmar retenciones. El único envío de CRE habilitado es el de una muestra ficticia a SUNAT beta.
+
+Consulta el [plan por fases](ROADMAP.md) y las [pruebas sin presupuesto cloud](docs/despliegue-azure.md#validación-sin-presupuesto).
 
 ## Arquitectura
 

@@ -128,7 +128,27 @@ invoicebot accounting cost-center ADM "Administración" --destination 94
 invoicebot accounting entries --month 2026-10 --format concar -o asientos-202610.xlsx
 ```
 
-`GET /api/v1/accounting/entries?month=2026-10&format=json|csv|xlsx|concar` sirve al ERP (Vortex ERP, Odoo) o para importar en Concar. Las columnas de la plantilla tipo Concar están en `application/payables.py::CONCAR_COLUMNS`: revísalas con tu versión antes de importar.
+`GET /api/v1/accounting/entries?month=2026-10&format=json|csv|xlsx|concar|siscont` sirve al ERP (Vortex ERP, Odoo) o para importar en Concar. Las columnas de la plantilla tipo Concar están en `application/payables.py::CONCAR_COLUMNS`: revísalas con tu versión antes de importar.
+
+### Sugerencia de cuenta
+
+Abre una factura en **Revisión → Cuenta contable**. Escribe un concepto breve, por ejemplo «Internet de oficina», y pulsa **Sugerir cuenta**. Si ya hay una cuenta se respeta. Cuando hay historial se usa el del proveedor en esa empresa. En su ausencia se envían al proveedor de IA activo el concepto y el catálogo. Omite datos sensibles. Si no hay una opción adecuada el modelo puede abstenerse. Revisa la propuesta antes de pulsar **Asignar cuenta**. La confirmación mantiene el centro de costo y no sobrescribe una cuenta modificada por otra persona.
+
+```bash
+invoicebot --json accounting suggest 123 --concept "Internet de oficina"
+```
+
+El servicio `POST /api/v1/invoices/{id}/accounting/suggestion` recibe `{"concept":"Internet de oficina"}` y necesita permiso de revisión. La consulta no modifica la factura. Para confirmar desde la API, envía el código y `only_if_missing: true` al PATCH de contabilidad. Para adaptar la lista de ejemplo del [PCGE](https://mef.gob.pe/contenidos/conta_publ/pcge/PCGE_2019.pdf), define `INVOICEBOT_ACCOUNT_CATALOG` como objeto JSON de hasta 100 códigos numéricos y sus descripciones. Es un catálogo por instalación. Se utiliza el proveedor configurado en Servicios, con soporte de respuestas estructuradas. La inferencia remota puede generar cargos.
+
+### Siscont
+
+```bash
+invoicebot accounting entries --month 2026-10 --format siscont -o vouApp.xlsx
+```
+
+El XLSX usa las 44 columnas A–AR de la [estructura de voucher publicada para vouApp](https://www.siscont.info/plantillas-excel/vouapp-planilla/), adaptada al asiento de provisión. Cada factura agrupa las líneas de un voucher cuadrado en soles o dólares. El código de proveedor es su RUC. Las columnas fiscales R–AR quedan vacías para evitar duplicar el libro de compras.
+
+Configura `INVOICEBOT_SISCONT_ORIGIN` (dos caracteres, por defecto 01), `INVOICEBOT_SISCONT_FIRST` (1 a 99999) e `INVOICEBOT_SISCONT_SHEET` (por defecto vouApp). La exportación vuelve a empezar en el correlativo indicado cada vez. Usa credenciales de una sola empresa para exportar por API en instalaciones multiempresa. Comprueba en una copia de la empresa de Siscont el origen libre, cuentas, proveedores, centros de costo y correlativos. En Carga masiva → Importa desde Excel → Voucher, verifica el número de asientos y los totales por moneda antes de contabilizar. La importación en una versión concreta queda pendiente.
 
 ### Programación de pagos
 

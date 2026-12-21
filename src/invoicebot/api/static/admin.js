@@ -14,6 +14,7 @@ const tasks = {
   'approvals.start':'Solicitar aprobación de pago', 'approvals.remind':'Recordar aprobaciones',
   'webhooks.deliver':'Enviar notificación web', 'webhooks.sweep':'Revisar notificaciones pendientes',
   'sunat.reverify':'Revalidar en SUNAT', 'compliance.alerts':'Consultar alertas tributarias',
+  'sire.sync':'Descargar propuesta de compras del SIRE',
   'payments.schedule':'Programar pago'
 };
 const taskLabel = id => Object.hasOwn(tasks,id) ? tasks[id] : id;

@@ -58,7 +58,10 @@ webhook_app = typer.Typer(
 app.add_typer(purchasing_app, name="purchasing")
 app.add_typer(approvals_app, name="approvals")
 app.add_typer(webhook_app, name="webhook")
-sire_app = typer.Typer(help="SIRE (Registro de Compras): import · reconcile", no_args_is_help=True)
+sire_app = typer.Typer(
+    help="SIRE (Registro de Compras): download · import · reconcile · adjustments",
+    no_args_is_help=True,
+)
 detraction_app = typer.Typer(
     help="Detracciones: pending · deposit · payment-file", no_args_is_help=True
 )
@@ -69,7 +72,9 @@ taxpayer_app = typer.Typer(
 app.add_typer(sire_app, name="sire")
 app.add_typer(detraction_app, name="detractions")
 app.add_typer(taxpayer_app, name="taxpayers")
-accounting_app = typer.Typer(help="Contabilidad: entries · cost-center", no_args_is_help=True)
+accounting_app = typer.Typer(
+    help="Contabilidad: entries · cost-center · suggest", no_args_is_help=True
+)
 payments_app = typer.Typer(help="Pagos: payables · schedule · record", no_args_is_help=True)
 app.add_typer(accounting_app, name="accounting")
 app.add_typer(payments_app, name="payments")
@@ -1888,6 +1893,59 @@ def webhook_events(
 # --- Cumplimiento tributario ---------------------------------------------------------------
 
 
+@sire_app.command("download")
+def sire_download(
+    company: Annotated[str, typer.Option()],
+    period: Annotated[str, typer.Option()],
+    ticket: Annotated[str | None, typer.Option(help="Reanudar ticket pendiente")] = None,
+) -> None:
+    """Descarga e importa la propuesta del RCE. No presenta declaraciones."""
+
+    def command(ctx: AppContext, out: Out) -> int:
+        from invoicebot.application.sire import fetch
+
+        ctx.ensure_schema()
+        result = fetch(ctx, company=company, period=period, ticket=ticket, actor=ctx.reviewer)
+        out.line(f"Ticket {result['ticket']} · {result['rows']} comprobantes importados")
+        out.data(result)
+        return ExitCode.OK
+
+    _run(command)
+
+
+@sire_app.command("adjustments")
+def sire_adjustments(
+    changes: Annotated[list[str], typer.Argument(help="ID=CAR original por factura")],
+    company: Annotated[str, typer.Option()],
+    period: Annotated[str, typer.Option()],
+    sequence: Annotated[int, typer.Option(min=1, max=99)],
+    directory: Annotated[Path, typer.Option(exists=True, file_okay=False)] = Path("."),
+    classification: Annotated[str, typer.Option(help="Campo 33, si aplica")] = "",
+) -> None:
+    """Genera correcciones RCE 8.4 del anexo 12 en un TXT nuevo."""
+
+    def command(ctx: AppContext, out: Out) -> int:
+        from invoicebot.application.sire import adjustments
+
+        ctx.ensure_schema()
+        filename, content = adjustments(
+            ctx,
+            company=company,
+            period=period,
+            sequence=sequence,
+            changes=changes,
+            classification=classification,
+        )
+        path = directory / filename
+        with path.open("xb") as file:
+            file.write(content)
+        out.line(f"{len(changes)} ajustes en {path}")
+        out.data({"path": str(path), "rows": len(changes)})
+        return ExitCode.OK
+
+    _run(command)
+
+
 @sire_app.command("import")
 def sire_import(
     path: Path,
@@ -2099,6 +2157,65 @@ def taxpayers_import(
     _run(command)
 
 
+@taxpayer_app.command("cre")
+def taxpayers_cre(
+    identifier: Annotated[str, typer.Argument(help="Serie y correlativo R001-1")],
+    directory: Annotated[Path, typer.Option(exists=True, file_okay=False)],
+    payment_id: Annotated[int | None, typer.Option(min=1)] = None,
+    send_beta: Annotated[
+        bool, typer.Option(help="Enviar únicamente una muestra ficticia a SUNAT beta")
+    ] = False,
+    demo: Annotated[
+        bool, typer.Option(help="Usar la muestra fija y un certificado temporal")
+    ] = False,
+) -> None:
+    """Genera un CRE firmado. Los pagos de empresa solo se procesan localmente."""
+
+    def command(ctx: AppContext, out: Out) -> int:
+        from invoicebot.application.payables import retention_for_payment
+        from invoicebot.infrastructure import retention
+
+        if demo == (payment_id is not None) or (send_beta and not demo):
+            raise ConfigError("Elige --demo o --payment-id. Solo --demo admite --send-beta")
+        receipt = None
+        if send_beta:
+            name = f"{retention.demo().agent}-20-{identifier}.zip"
+            if (directory / name).exists() or (directory / ("R-" + name)).exists():
+                raise ConfigError("Existe una muestra o constancia para este correlativo")
+            filename, data, receipt = retention.send_demo(identifier)
+        elif demo:
+            filename, data = retention.signed_zip(
+                retention.demo(), identifier, *retention.demo_certificate()
+            )
+        else:
+            assert payment_id is not None
+            ctx.ensure_schema()
+            path = ctx.config.secret("INVOICEBOT_CRE_PFX")
+            password = ctx.config.secret("INVOICEBOT_CRE_PASSWORD")
+            item = retention_for_payment(ctx, payment_id)
+            if not path or not password or ctx.config.secret("INVOICEBOT_CRE_RUC") != item.agent:
+                raise ConfigError("Configura el RUC y el certificado del agente de retención")
+            filename, data = retention.signed_zip(
+                item, identifier, *retention.load_certificate(Path(path), password)
+            )
+        target = directory / filename
+        with target.open("xb") as file:
+            file.write(data)
+        if receipt:
+            with (directory / ("R-" + filename)).open("xb") as file:
+                file.write(receipt)
+        status = (
+            "Aceptado en beta, sin valor fiscal"
+            if receipt
+            else "Firma verificada localmente, sin envío"
+        )
+        out.line(f"{status} · {target}")
+        out.data({"path": str(target), "demo": demo, "accepted_beta": bool(receipt)})
+        return ExitCode.OK
+
+    _run(command)
+
+
 @taxpayer_app.command("retentions")
 def taxpayers_retentions(
     month: Annotated[str, typer.Option(help="AAAA-MM")],
@@ -2125,11 +2242,29 @@ def taxpayers_retentions(
 # --- Contabilidad y pagos ----------------------------------------------------------------------
 
 
+@accounting_app.command("suggest")
+def accounting_suggest(
+    invoice_id: int, concept: Annotated[str, typer.Option(help="Concepto sin datos sensibles")]
+) -> None:
+    """Consulta la cuenta o sugiere una con IA sin modificar la factura."""
+
+    def command(ctx: AppContext, out: Out) -> int:
+        from invoicebot.application.account_suggestion import suggest
+
+        ctx.ensure_schema()
+        result = suggest(ctx, invoice_id, concept)
+        out.data(result)
+        out.line(f"{result['source']} · {result['account_code'] or 'Sin propuesta'}")
+        return ExitCode.OK
+
+    _run(command)
+
+
 @accounting_app.command("entries")
 def accounting_entries(
     month: Annotated[str, typer.Option(help="AAAA-MM")],
     output: Annotated[Path | None, typer.Option("--output", "-o")] = None,
-    fmt: Annotated[str, typer.Option("--format", help="csv | xlsx | concar")] = "csv",
+    fmt: Annotated[str, typer.Option("--format", help="csv | xlsx | concar | siscont")] = "csv",
 ) -> None:
     """Asientos de provisión (PCGE) de las facturas autorizadas del mes."""
 
@@ -2137,11 +2272,17 @@ def accounting_entries(
         from invoicebot.application.payables import journal, journal_csv, journal_xlsx
 
         lines = journal(ctx, month=month)
-        if fmt not in ("csv", "xlsx", "concar"):
-            raise ConfigError("--format es csv, xlsx o concar")
+        if fmt not in ("csv", "xlsx", "concar", "siscont"):
+            raise ConfigError("--format es csv, xlsx, concar o siscont")
+        if fmt == "siscont" and not output:
+            raise ConfigError("Indica -o vouApp.xlsx para Siscont")
         if output:
             if fmt == "csv":
                 output.write_text(journal_csv(lines), encoding="utf-8-sig")
+            elif fmt == "siscont":
+                from invoicebot.infrastructure.siscont import vouchers
+
+                output.write_bytes(vouchers(lines, ctx.config.env))
             else:
                 output.write_bytes(journal_xlsx(lines, concar=fmt == "concar"))
             out.line(f"{len(lines)} líneas en {output}")

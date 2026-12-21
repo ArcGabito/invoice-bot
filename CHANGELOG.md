@@ -6,6 +6,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ### Añadido
 
+- Propuesta RCE por ticket con programación opcional y ajustes posteriores para facturas en PEN.
+- Firma local del CRE de pago íntegro y ensayo de una muestra ficticia en SEE beta.
+- Sugerencia de cuenta por historial o IA en Revisión y exportación configurable de vouchers de provisión para Siscont.
+
 - **Validar extracción** en el panel y `invoicebot verify-ai` en la CLI. La prueba usa una factura ficticia y admite exigir identidad administrada de Azure desde la CLI.
 - [Ensayo local de operación con Docker](docs/operacion.md#ensayo-local-con-docker) para comprobar actualizaciones, escalado y restauración de SQL Server y de los archivos originales.
 - Configuración web de Ollama, Azure AI Foundry y endpoints compatibles con Chat Completions, con prueba previa, API keys cifradas y recarga de los workers. La migración 012 guarda la configuración en SQL.
@@ -16,6 +20,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 - [Ficha tributaria del proveedor](docs/cumplimiento-tributario.md#consulta-de-ruc-y-padrones) por CLI y API, con caché opcional de Redis, precarga por tarea y visibilidad por empresa.
 
 ### Corregido
+
+- Archivo masivo SPOT del adquirente por internet. Regenera los lotes anteriores y revisa los importes antes de cargarlos.
 
 - El panel ajusta el resumen a pantallas 16:9 y 16:10. La navegación muestra el nombre de cada sección. La bandeja reúne las incidencias con la selección y mantiene las acciones visibles al editar. En móvil, las tablas administrativas muestran las acciones debajo de los datos.
 - La imagen de ejecución usa Debian 13 y excluye `pip` y `ensurepip` y sus copias de dependencias vulnerables. CI exige que Trivy apruebe la imagen antes de publicarla en GHCR.

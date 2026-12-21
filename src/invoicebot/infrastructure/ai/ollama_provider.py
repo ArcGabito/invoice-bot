@@ -97,20 +97,14 @@ class OllamaProvider:
                 retryable=True,
             ) from error
 
-    def extract(self, *, text: str, file_name: str, ocr: bool = False) -> AiExtractionResult:
+    def _chat(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> ChatReply:
         body: dict[str, Any] = {
             "model": self.model,
             "stream": False,
             "think": self.think,
-            "format": self.json_schema,
+            "format": schema,
             "options": {"temperature": 0, "num_ctx": self.num_ctx},
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": build_user_prompt(text=text, file_name=file_name, ocr=ocr),
-                },
-            ],
+            "messages": messages,
         }
         res = self._post(body)
         if res.status_code == 400 and re.search("think", res.text, re.IGNORECASE):
@@ -142,6 +136,22 @@ class OllamaProvider:
                 kind="invalid_output",
                 raw_response=reply.thinking[:2000],
             )
+        return reply
+
+    def structured(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> str:
+        return self._chat(messages, schema).content
+
+    def extract(self, *, text: str, file_name: str, ocr: bool = False) -> AiExtractionResult:
+        reply = self._chat(
+            [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {
+                    "role": "user",
+                    "content": build_user_prompt(text=text, file_name=file_name, ocr=ocr),
+                },
+            ],
+            self.json_schema,
+        )
         try:
             data = Extraction.model_validate_json(reply.content).model_dump()
         except ValidationError as error:

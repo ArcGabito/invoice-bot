@@ -19,6 +19,7 @@
 | ``webhooks.deliver`` | default | Entrega firmada de un evento a un webhook |
 | ``webhooks.sweep`` | default | Encola las entregas pendientes que quedaron sin trabajo |
 | ``sunat.reverify`` | sunat | Reconsulta en SUNAT los comprobantes del mes anterior |
+| ``sire.sync`` | sunat | Descarga e importa la propuesta de compras del mes anterior |
 | ``compliance.alerts`` | default | Plazo del crédito fiscal y detracciones pendientes |
 | ``payments.schedule`` | default | Programa el pago de una factura autorizada |
 """
@@ -364,3 +365,20 @@ def payments_schedule(ctx: AppContext, payload: dict[str, Any]) -> dict[str, Any
     if not isinstance(invoice_id, int):
         raise PermanentJobError("Falta invoice_id (número)")
     return schedule_payment(ctx, invoice_id)
+
+
+@registry.task(
+    "sire.sync",
+    queue="sunat",
+    description="Descarga e importa la propuesta RCE del mes anterior",
+    max_attempts=1,
+)
+def sync_sire(ctx: AppContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from invoicebot.application.run_bot import current_and_previous_month
+    from invoicebot.application.sire import fetch
+
+    company = ctx.config.secret("INVOICEBOT_SIRE_RUC")
+    if not company or payload:
+        raise PermanentJobError("Configura el RUC del SIRE y ejecuta la tarea sin parámetros")
+    period = current_and_previous_month(ctx.config.today())[1]
+    return fetch(ctx, company=company, period=period, ticket=None, actor="sire.sync")

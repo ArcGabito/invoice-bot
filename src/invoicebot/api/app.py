@@ -230,7 +230,12 @@ class MatchBody(BaseModel):
     po_number: str | None = Field(default=None, max_length=40)
 
 
+class SuggestionBody(BaseModel, extra="forbid"):
+    concept: str = Field(min_length=1, max_length=350)
+
+
 class AccountingBody(BaseModel):
+    only_if_missing: bool = False
     account_code: str | None = Field(default=None, max_length=20)
     cost_center: str | None = Field(default=None, max_length=30)
 
@@ -719,6 +724,7 @@ def create_app(context: AppContext | None = None) -> FastAPI:
             "version": __version__,
             "reviewer": principal.signature,
             "fields": CORRECTABLE_FIELDS,
+            "can_review": principal.can(access.REVIEW_WRITE),
             "document_types": DOCUMENT_TYPES,
         }
 
@@ -1128,11 +1134,23 @@ def create_app(context: AppContext | None = None) -> FastAPI:
             raise HTTPException(404, "No existe la factura")
         return purchasing.run_match(ctx, invoice_id, po_number=body.po_number)
 
+    @app.post("/api/v1/invoices/{invoice_id}/accounting/suggestion", tags=["compras"])
+    def suggest_account(
+        invoice_id: int, body: SuggestionBody, principal: Reviewer
+    ) -> dict[str, str | None]:
+        from invoicebot.application.account_suggestion import suggest
+
+        return suggest(ctx, invoice_id, body.concept, principal.company_ids)
+
     @app.patch("/api/v1/invoices/{invoice_id}/accounting", tags=["compras"])
     def invoice_accounting(invoice_id: int, body: AccountingBody, _: Reviewer) -> dict[str, Any]:
         """Cuenta contable y centro de costo; se aprenden para el proveedor."""
         return purchasing.set_accounting(
-            ctx, invoice_id, account_code=body.account_code, cost_center=body.cost_center
+            ctx,
+            invoice_id,
+            account_code=body.account_code,
+            cost_center=body.cost_center,
+            only_if_missing=body.only_if_missing,
         )
 
     # --- Aprobación de pago ------------------------------------------------------------------
@@ -1374,7 +1392,7 @@ def create_app(context: AppContext | None = None) -> FastAPI:
     def accounting_entries(
         principal: Exporter,
         month: Annotated[str, Query(pattern=r"^\d{4}-\d{2}$")],
-        format: Annotated[str, Query(pattern="^(json|csv|xlsx|concar)$")] = "json",
+        format: Annotated[str, Query(pattern="^(json|csv|xlsx|concar|siscont)$")] = "json",
     ) -> Response:
         """Asientos de provisión (PCGE) de las facturas autorizadas del mes, para el ERP."""
         lines = payables.journal(ctx, month=month, company_ids=principal.company_ids)
@@ -1384,9 +1402,13 @@ def create_app(context: AppContext | None = None) -> FastAPI:
                 media_type="text/csv; charset=utf-8",
                 headers={"content-disposition": f'attachment; filename="asientos-{month}.csv"'},
             )
-        if format in ("xlsx", "concar"):
+        if format in ("xlsx", "concar", "siscont"):
+            from invoicebot.infrastructure.siscont import vouchers
+
             return Response(
-                payables.journal_xlsx(lines, concar=format == "concar"),
+                vouchers(lines, ctx.config.env)
+                if format == "siscont"
+                else payables.journal_xlsx(lines, concar=format == "concar"),
                 media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 headers={
                     "content-disposition": f'attachment; filename="asientos-{month}-{format}.xlsx"'

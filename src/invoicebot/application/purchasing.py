@@ -572,12 +572,20 @@ def set_accounting(
     *,
     account_code: str | None,
     cost_center: str | None,
+    only_if_missing: bool = False,
 ) -> dict[str, Any]:
     """Asigna cuenta y centro de costo a mano; se aprende para el proveedor."""
     with ctx.db.session() as session:
-        invoice = session.get(Invoice, invoice_id)
+        query = select(Invoice).where(Invoice.id == invoice_id)
+        if only_if_missing:
+            query = query.with_hint(Invoice, "WITH (UPDLOCK, ROWLOCK)", dialect_name="mssql")
+        invoice = session.scalar(query)
         if invoice is None:
             raise UserError(f"No existe la factura #{invoice_id}")
+        if only_if_missing:
+            if invoice.account_code or invoice.accounting_source == "manual" or not account_code:
+                raise UserError("La cuenta ya se modificó. Actualiza la bandeja")
+            cost_center = invoice.cost_center
         invoice.account_code = (account_code or "").strip() or None
         invoice.cost_center = (cost_center or "").strip() or None
         invoice.accounting_source = "manual"

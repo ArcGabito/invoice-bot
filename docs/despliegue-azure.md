@@ -24,6 +24,25 @@ En los dos modos, el Bicep crea además:
 
 > Con `mode=queue`, los workers escalan a cero cuando no hay trabajo y el programador corre cada 2 minutos: la base serverless casi no llega a pausarse. Si el volumen es bajo y el costo importa más que la latencia, usa `mode=cycle`.
 
+## Validación sin presupuesto
+
+**Para un presupuesto de cero, realiza las pruebas en Docker con infraestructura propia.** La plantilla de Azure crea servicios facturables. Compilarla localmente permite comprobar la sintaxis sin desplegar recursos.
+
+| Prueba | Verificación sin contratar recursos | Límite |
+| --- | --- | --- |
+| Escalado, actualización y copias | [Ensayo Docker](operacion.md#ensayo-local-con-docker) con SQL Server Developer, Redis y archivos ficticios | No mide el escalado gestionado ni la restauración del proveedor |
+| Infraestructura | `docker compose config --quiet`, `helm lint deploy/helm/invoicebot`, `helm template invoicebot deploy/helm/invoicebot` y `az bicep build --file deploy/azure/main.bicep --stdout` | No ejercita permisos de Azure ni redes reales |
+| IA | Ollama local y pruebas de contrato HTTP de Foundry | La identidad administrada y sus roles requieren recursos reales |
+| Impuestos y ERP | Datos sintéticos, respuestas SIRE simuladas, CRE de muestra y lectura del XLSX generado | La aceptación de archivos reales depende de cada importador |
+
+### Alcance de las ofertas de Azure
+
+- [Container Apps Consumption](https://azure.microsoft.com/en-us/pricing/details/container-apps/) incluye por suscripción y mes 180 000 vCPU-s, 360 000 GiB-s y dos millones de solicitudes. Con 0,5 vCPU y 1 GiB equivalen a 100 horas de una réplica activa si ningún otro proceso consume la cuota. La API arranca con `apiMinReplicas=1`. Reducir el mínimo a cero y usar `mode=cycle` evita Redis, pero quedan otras fuentes de consumo.
+- [Azure SQL Database gratis](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-offer?view=azuresql) requiere crear una base acogida expresamente a la oferta. Incluye al mes 100 000 segundos de núcleo virtual y 32 GB tanto para datos como para copias. Elige la pausa al agotar la cuota. La base serverless del Bicep no activa esta oferta. Las restricciones de restauración impiden dar por validada la recuperación de producción.
+- [Azure Files](https://azure.microsoft.com/en-us/pricing/details/storage/files/), [Managed Redis](https://azure.microsoft.com/en-us/pricing/details/managed-redis/), los registros y la [inferencia en Foundry](https://azure.microsoft.com/en-us/pricing/details/microsoft-foundry/) pueden generar costes adicionales. En [AKS](https://azure.microsoft.com/en-us/pricing/details/kubernetes-service/) el nivel gratuito cubre la administración del clúster y se facturan los nodos.
+
+Para cerrar las pruebas pendientes, usa un entorno de ensayo ya autorizado con créditos o capacidad disponible y revisa sus límites antes de desplegar. Una alerta presupuestaria por sí sola no impone un tope de gasto.
+
 ## Requisitos
 
 - Una suscripción de Azure y la CLI (`az login`).

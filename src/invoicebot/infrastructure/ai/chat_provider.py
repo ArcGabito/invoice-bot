@@ -50,16 +50,23 @@ class ChatProvider:
             return {"Authorization": f"Bearer {self.settings.api_key}"}
         return {}
 
-    def _request(self, messages: list[dict[str, str]], *, probe: bool = False) -> dict[str, Any]:
+    def _request(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        probe: bool = False,
+        schema: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         body: dict[str, Any] = {"model": self.model, "messages": messages}
         if self.name == "compatible" and self.reasoning_effort:
             body["reasoning_effort"] = self.reasoning_effort
         if not probe:
-            schema = Extraction.model_json_schema()
+            name = "invoice" if schema is None else "account"
+            schema = schema or Extraction.model_json_schema()
             schema["additionalProperties"] = False
             body["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": "invoice", "strict": True, "schema": schema},
+                "json_schema": {"name": name, "strict": True, "schema": schema},
             }
         try:
             post = self.client.post if self.client else httpx.post
@@ -108,6 +115,9 @@ class ChatProvider:
                 "Respuesta de IA incompleta", kind="invalid_output", retryable=True
             ) from error
         return data
+
+    def structured(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> str:
+        return self._request(messages, schema=schema)["choices"][0]["message"]["content"]
 
     def extract(self, *, text: str, file_name: str, ocr: bool = False) -> AiExtractionResult:
         result = self._request(

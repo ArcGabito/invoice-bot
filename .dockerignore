@@ -36,3 +36,8 @@ scripts/
 *.pfx
 
 **/.ai-settings.key
+
+*.p12
+*.key
+*-20-R???-*.zip
+LE*08040003*.TXT

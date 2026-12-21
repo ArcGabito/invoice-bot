@@ -174,6 +174,51 @@ function fieldValue(invoice, field) {
   return value === null || value === undefined ? '' : String(value);
 }
 
+function accountPanel(invoice) {
+  const panel = el('details', {class:'account-panel'}, el('summary', {}, 'Cuenta contable'));
+  if (invoice.account_code || invoice.accounting_source === 'manual') {
+    panel.append(el('p', {}, invoice.account_code || 'Sin cuenta asignada'));
+    return panel;
+  }
+  const concept = el('input', {maxlength:350, placeholder:'Ej. Servicio mensual de internet'});
+  const request = el('button', {type:'button'}, 'Sugerir cuenta');
+  const output = el('p', {role:'status'});
+  const accept = el('button', {type:'button', hidden:''}, 'Asignar cuenta');
+  const path = '/api/v1/invoices/' + invoice.id + '/accounting';
+  let suggestion;
+  concept.oninput = () => { accept.hidden = true; output.textContent = ''; };
+  request.onclick = async () => {
+    if (!concept.value.trim()) { concept.focus(); return; }
+    request.disabled = concept.disabled = true;
+    accept.hidden = true;
+    output.textContent = 'Consultando…';
+    try {
+      suggestion = await api(path + '/suggestion', {method:'POST', body:{concept:concept.value}});
+      const origin = {ai:'Propuesta de IA', history:'Historial del proveedor'}[suggestion.source];
+      output.textContent = suggestion.account_code
+        ? [origin || 'Cuenta existente', suggestion.account_code, suggestion.description].filter(Boolean).join(' · ')
+        : 'Sin propuesta. Revisa el concepto o el catálogo.';
+      accept.hidden = !origin || !suggestion.account_code;
+    } catch (error) { output.textContent = error.message; }
+    finally { request.disabled = concept.disabled = false; }
+  };
+  accept.onclick = async () => {
+    accept.disabled = request.disabled = concept.disabled = true;
+    try {
+      const result = await api(path, {method:'PATCH', body:{account_code:suggestion.account_code, only_if_missing:true}});
+      invoice.account_code = result.account_code;
+      panel.replaceChildren(el('summary', {}, 'Cuenta contable'), el('p', {}, 'Cuenta asignada · ' + result.account_code));
+    } catch (error) {
+      output.textContent = error.message;
+      accept.disabled = request.disabled = concept.disabled = false;
+    }
+  };
+  panel.append(el('label', {}, 'Concepto de la compra', concept),
+    el('p', {class:'small'}, 'Si no hay historial, se enviarán el concepto y el catálogo a la IA. Omite datos sensibles. La consulta puede generar un cargo.'),
+    request, output, accept);
+  return panel;
+}
+
 function renderDetail() {
   const { invoice, issues, actions, mail_origins: origins } = state.detail;
   const inputFor = field =>
@@ -196,6 +241,7 @@ function renderDetail() {
   }
   groups.forEach(([title,names], index) => group(title,names,index === 0 && matchMedia('(min-height: 950px)').matches));
   group('Otros datos', [...remaining]);
+  if (state.meta.can_review && invoice.review_status !== 'rejected') form.append(accountPanel(invoice));
   const note = el('textarea', { rows: '2', maxlength: '1000' });
   const rejected = invoice.review_status === 'rejected';
   const run = (fn) => async () => {

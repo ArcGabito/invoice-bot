@@ -225,6 +225,7 @@ class ScheduleConfig:
     approvals: str | None
     webhooks: str | None
     reverify: str | None
+    sire: str | None
     compliance: str | None
     #: Días que se conservan los trabajos terminados.
     job_retention_days: int
@@ -647,6 +648,7 @@ def load_config(
             webhooks=cron("INVOICEBOT_SCHEDULE_WEBHOOKS", "*/5 * * * *"),
             # Antes del cierre: reconsulta en SUNAT los comprobantes del mes anterior.
             reverify=cron("INVOICEBOT_SCHEDULE_REVERIFY", "0 7 3 * *"),
+            sire=cron("INVOICEBOT_SCHEDULE_SIRE", None),
             compliance=cron("INVOICEBOT_SCHEDULE_COMPLIANCE", "0 8 * * 1-5"),
             job_retention_days=r.integer("INVOICEBOT_JOB_RETENTION_DAYS", 30, 1, 3650),
         ),
