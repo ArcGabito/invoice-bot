@@ -198,8 +198,10 @@ scan → descubrir archivos → SHA-256 → ¿ya procesado? → sí: omitir
 
 ## Seguridad y privacidad
 
+Para comunicar una posible vulnerabilidad, sigue la [política de seguridad y el canal de reporte privado](SECURITY.md).
+
 - `.env`, datos, exportaciones, logs y archivos PDF/PNG/JPG están en `.gitignore`: no subas facturas reales.
-- Los secretos se leen solo del entorno; `invoicebot config` nunca los muestra. En Azure, la base usa identidad administrada (sin contraseñas).
+- Los secretos de despliegue se inyectan desde el entorno. Las claves de IA guardadas desde el panel se cifran en SQL con una [clave maestra separada](docs/administracion.md#destinos-y-claves). En Azure, la base usa identidad administrada.
 - La conexión con SQL Server va cifrada; `INVOICEBOT_DB_TRUST_CERT=true` solo en una red de confianza.
 - El XML se analiza con `defusedxml` (sin entidades externas); los adjuntos ZIP tienen límites de tamaño y de archivos; los nombres de archivo se sanean.
 - El contenido de cada documento se envía al modelo delimitado como datos, con instrucciones de ignorar cualquier orden que contenga.
@@ -207,6 +209,8 @@ scan → descubrir archivos → SHA-256 → ¿ya procesado? → sí: omitir
 - Pantalla de revisión: contraseñas con scrypt, sesiones con hash en la base, CSRF en cada acción, CSP estricta y el XML original servido como texto plano.
 
 ## Desarrollo en Linux
+
+La [guía de contribución](CONTRIBUTING.md) explica cómo preparar el entorno, ejecutar las pruebas y abrir un PR hacia `main`.
 
 Instala uv y el controlador ODBC 18. Ejecuta `uv sync --locked` para preparar Python 3.13. La herramienta `uv run invoicebot serve` permite depurar la API en el puerto 4317. Para un entorno completo sigue la guía de VPS con la imagen compilada localmente.
 
