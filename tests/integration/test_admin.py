@@ -52,8 +52,14 @@ def test_manage_users(config, clean_db):
     company = add_company(ctx.companies, ruc="20601234565", name="Demo")
     with TestClient(create_app(ctx), base_url=URL) as client:
         headers = login(client, "admin")
-        assert 'href="/admin"' in client.get("/").text
-        assert client.get("/admin").headers["cache-control"] == "no-store"
+        review = client.get("/")
+        assert 'href="/admin"' in review.text
+        panel = client.get("/admin")
+        assert panel.headers["cache-control"] == "no-store"
+        for page in (panel, review, client.get("/login")):
+            assert 'href="/static/theme.css"' in page.text
+        assert client.get("/static/theme.css").status_code == 200
+        assert client.get("/static/fonts/inter-latin.woff2").content.startswith(b"wOF2")
         assert client.get("/static/admin.js").status_code == 200
         body = dict(
             username="ana", display_name="Ana", role="accountant", company_ids=[company["id"]]

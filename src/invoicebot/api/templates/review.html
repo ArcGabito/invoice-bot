@@ -5,38 +5,47 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf }}">
   <title>InvoiceBot · Revisión</title>
+  <link rel="stylesheet" href="/static/theme.css">
   <link rel="stylesheet" href="/static/app.css">
 </head>
-<body>
+{% from "_shell.html" import rail, icon %}
+<body class="workspace review">
+  {{ rail(user, review=true) }}
   <header class="topbar">
-    <strong>InvoiceBot</strong>
-    {% if user.can("admin") and user.company_ids is none %}
-    <a class="button" href="/admin">Administración</a>
-    {% endif %}
-    <nav class="tabs" id="tabs">
-      <button data-view="pending" class="active">Por revisar <span data-count="pending"></span></button>
-      <button data-view="approved">Aprobadas <span data-count="approved"></span></button>
-      <button data-view="rejected">Rechazadas <span data-count="rejected"></span></button>
-    </nav>
-    <span class="spacer"></span>
-    <a href="/api/v1/exports?format=xlsx" id="export-link" class="button">Excel del mes</a>
-    <button id="run-button" title="Lanza un ciclo del bot ahora">Ejecutar ciclo</button>
-    <span class="muted">{{ user.display_name }}</span>
-    <button id="logout">Salir</button>
+    <div class="finder">
+      {{ icon('search') }}
+      <input id="search" type="search" placeholder="Buscar comprobante…" aria-label="Buscar en la bandeja" autocomplete="off">
+    </div>
+    <span class="identity">{{ user.display_name }}</span>
+    <a href="/api/v1/exports?format=xlsx" id="export-link" class="button" title="Excel del mes">{{ icon('download') }}Excel<span>del mes</span></a>
+    <button id="run-button" title="Lanzar un ciclo del bot">{{ icon('refresh') }}Ejecutar ciclo</button>
   </header>
   <main class="layout">
-    <aside class="queue">
-      <div id="queue-notes" class="muted small"></div>
-      <ul id="queue-list"></ul>
+    <section class="queue" aria-label="Comprobantes">
+      <nav class="tabs" id="tabs" aria-label="Estado de revisión">
+        <button data-view="pending" class="active" aria-pressed="true">Por revisar <span data-count="pending"></span></button>
+        <button data-view="approved" aria-pressed="false">Aprobadas <span data-count="approved"></span></button>
+        <button data-view="rejected" aria-pressed="false">Rechazadas <span data-count="rejected"></span></button>
+      </nav>
+      <div class="ledger">
+        <table aria-label="Comprobantes en la bandeja">
+          <thead><tr><th>Proveedor</th><th>Comprobante</th><th>Emisión</th><th>Importe</th><th>Validación</th></tr></thead>
+          <tbody id="queue-list"></tbody>
+        </table>
+        <p id="queue-notes" class="muted" role="status"></p>
+      </div>
       <details id="documents-box" hidden>
         <summary>Documentos sin factura</summary>
         <ul id="documents-list"></ul>
       </details>
-    </aside>
-    <section class="detail" id="detail">
+    </section>
+    <section class="preview" hidden>
+      <button id="back" type="button">← Volver a la bandeja</button>
+      <div id="preview"></div>
+    </section>
+    <section class="detail" id="detail" aria-label="Detalle del comprobante">
       <p class="muted">Elige una factura de la lista.</p>
     </section>
-    <section class="preview" id="preview"></section>
   </main>
   <div id="toast" class="toast" role="status" hidden></div>
   <script src="/static/review.js"></script>

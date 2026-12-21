@@ -87,7 +87,7 @@ function drawChart() {
   const step = (width - left) / chartData.length;
   for (let i = 0; i <= 4; i++) {
     const y = 178 - i * 42;
-    chart.append(svg('line', {x1:left, x2:width, y1:y, y2:y, stroke:'#e5ebf4', 'stroke-dasharray':i ? '4 4' : ''}));
+    chart.append(svg('line', {x1:left, x2:width, y1:y, y2:y, 'stroke-dasharray':i ? '4 4' : ''}));
     const text = svg('text', {x:left-10, y:y+4, 'text-anchor':'end'});
     text.textContent = max * i / 4;
     chart.append(text);
@@ -97,10 +97,10 @@ function drawChart() {
     const label = 'Día ' + d.day + ' · ' + d.received + ' recibidos · ' + d.straight_through + ' sin intervención';
     const group = svg('g', {tabindex:0, role:'img', 'aria-label':label});
     group.append(svg('rect', {x, y:6, width:step, height:174, fill:'transparent'}));
-    for (const [value, fill] of [[d.received,'#4165df'], [d.straight_through,'#139988']]) {
+    for (const [value, color] of [[d.received,'blue'], [d.straight_through,'teal']]) {
       if (!value) continue;
       const h = 168 * value / max;
-      group.append(svg('rect', {x:x + step * .17, y:178-h, height:h, width:step * .66, fill, rx:2}));
+      group.append(svg('rect', {x:x + step * .17, y:178-h, height:h, width:step * .66, class:'bar ' + color, rx:2}));
     }
     if ((d.day-1) % (step < 15 ? 5 : 3) === 0) {
       const text = svg('text', {x:x + step/2, y:199, 'text-anchor':'middle'});
@@ -216,7 +216,6 @@ async function refresh() {
   for (const a of document.querySelectorAll('nav a')) {
     if (a.hash === '#' + view) {
       a.setAttribute('aria-current', 'page');
-      $('crumb').textContent = a.textContent;
     } else a.removeAttribute('aria-current');
   }
   for (const section of document.querySelectorAll('main section')) section.hidden = true;
@@ -475,5 +474,46 @@ $('prev').onclick = () => { page--; refresh(); };
 $('next').onclick = () => { page++; refresh(); };
 $('job-filter').onchange = () => { page = 0; refresh(); };
 $('company').onchange = $('month').onchange = $('reload').onclick = refresh;
+const find = $('find');
+const results = $('results');
+const normalize = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+function findSection() {
+  results.replaceChildren();
+  for (const link of document.querySelectorAll('.rail nav a')) {
+    if (normalize(link.textContent).includes(normalize(find.value.trim()))) {
+      const result = link.cloneNode(true);
+      result.removeAttribute('aria-current');
+      results.append(result);
+    }
+  }
+  if (!results.childElementCount) results.append(node('p', 'Sin coincidencias'));
+  results.hidden = false;
+}
+function closeSearch() {
+  results.hidden = true;
+  find.value = '';
+}
+find.onfocus = find.oninput = find.onclick = findSection;
+find.parentElement.onfocusout = event => {
+  if (!find.parentElement.contains(event.relatedTarget)) closeSearch();
+};
+results.onclick = closeSearch;
+document.addEventListener('keydown', event => {
+  if (document.querySelector('dialog[open]')) return;
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    find.focus();
+    findSection();
+  }
+  if (results.hidden) return;
+  if (event.key === 'Escape') { find.focus(); closeSearch(); }
+  if (event.key === 'Enter' && event.target === find) results.querySelector('a')?.click();
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const links = [find, ...results.querySelectorAll('a')];
+    const next = links.indexOf(event.target) + (event.key === 'ArrowDown' ? 1 : -1);
+    links[(next + links.length) % links.length].focus();
+  }
+});
 window.addEventListener('hashchange', refresh);
 refresh();

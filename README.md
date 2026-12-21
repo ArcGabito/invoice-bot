@@ -212,6 +212,8 @@ Para comunicar una posible vulnerabilidad, sigue la [política de seguridad y el
 
 La [guía de contribución](CONTRIBUTING.md) explica cómo preparar el entorno, ejecutar las pruebas y abrir un PR hacia `main`.
 
+Para trabajar en la interfaz, consulta [DESIGN.md](DESIGN.md). Incluye la paleta, la tipografía, las medidas y los estilos compartidos de administración y revisión.
+
 Instala uv y el controlador ODBC 18. Ejecuta `uv sync --locked` para preparar Python 3.13. La herramienta `uv run invoicebot serve` permite depurar la API en el puerto 4317. Para un entorno completo sigue la guía de VPS con la imagen compilada localmente.
 
 ```bash
@@ -224,4 +226,4 @@ Las pruebas de Redis (worker Dramatiq real) usan `INVOICEBOT_TEST_REDIS_URL` (p.
 
 ## Licencia
 
-[MIT](LICENSE.md)
+[MIT](LICENSE.md) para el proyecto. La fuente Inter incluida se distribuye bajo [SIL Open Font License 1.1](src/invoicebot/api/static/fonts/OFL.txt).
