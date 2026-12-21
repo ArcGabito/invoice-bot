@@ -96,10 +96,10 @@ def test_detraction_rounding_and_spot_file():
         ],
     )
     header, detail = content.splitlines()
-    assert header == "*20601234565" + "CLIENTE DEMO S.A.".ljust(35) + "260001" + "142".zfill(15)
+    assert header == "*20601234565" + "CLIENTE DEMO S.A.".ljust(35) + "260001" + "14200".zfill(15)
     assert len(detail) == 1 + 11 + 35 + 9 + 3 + 11 + 15 + 2 + 6 + 2 + 4 + 8
-    assert detail.startswith("6" + RUC + "PROVEEDOR NANDU S.A.C.")
-    assert detail.endswith("000000000000142" + "01" + "202610" + "01" + "F001" + "00001234")
+    assert detail.startswith("6" + RUC + " " * 35 + "0" * 9 + "022" + "00000123456")
+    assert detail.endswith("000000000014200" + "01" + "202610" + "01" + "F001" + "00001234")
     assert content.endswith("\r\n")
     with pytest.raises(ValueError):
         spot_payment_file(buyer_ruc="1", buyer_name="x", lot="26", payments=[])

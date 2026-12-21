@@ -109,7 +109,7 @@ Cada actor es **idempotente**: recibe un identificador, no el documento, y vuelv
 - [x] **Matriz de aprobación** por empresa, centro de costo, proveedor y monto en soles, por niveles, con delegaciones por vacaciones.
 - [x] Aprobación con un clic desde el correo (enlace firmado de un solo uso, evento `approval.requested` para email-bot) o desde la API y la CLI.
 - [x] Recordatorios y **escalamiento por SLA** (`approvals.remind`, programado).
-- [x] **Cuenta contable y centro de costo**: de la orden y aprendidos de las correcciones por proveedor. *Pendiente*: la propuesta con IA cuando no hay historial.
+- [x] **Cuenta y centro de costo** desde la orden o el historial del proveedor. Sin cuenta previa, Revisión ofrece una sugerencia de IA del catálogo que el revisor debe confirmar.
 - [x] Notas de crédito y débito aplicadas a su comprobante, con el saldo en `v_invoice_balances`.
 - [x] *Adelantado de la Fase 4*: eventos con outbox y **webhooks firmados** (HMAC-SHA256, CloudEvents, reintentos).
 - [x] El código nuevo usa **SQLAlchemy ORM** (modelos declarativos 2.0), como pidió el equipo.
@@ -121,11 +121,14 @@ Cada actor es **idempotente**: recibe un identificador, no el documento, y vuelv
 **Objetivo**: cerrar el mes de compras cuadrado con SUNAT y sin perder crédito fiscal.
 
 - [x] **SIRE, Registro de Compras Electrónico**: importación de la propuesta descargada (TXT, CSV o ZIP, lectura por encabezados) y cuadre con lo registrado. El reporte en Excel muestra faltantes, sobrantes y diferencias de importe, IGV o fecha.
-- [ ] *Pendiente*: la descarga automática con el API SIRE (credenciales de SUNAT y tickets) y el archivo de ajustes. Se harán con el manual vigente del API y una cuenta de pruebas; no se inventaron endpoints.
+- [x] **SIRE** con OAuth SOL, descarga por ticket, programación opcional del mes anterior y [ajustes posteriores del RCE 8.4](docs/cumplimiento-tributario.md#descarga-programada-y-ajustes) para facturas nacionales en PEN.
+- [ ] Contrastar una propuesta descargada con SOL y validar el TXT de ajustes en un entorno autorizado.
 - [x] **Reverificación programada** en SUNAT del mes anterior antes del cierre (`sunat.reverify`).
 - [x] **Consulta de proveedores** mediante `taxpayers show`, `GET /api/v1/suppliers/{ruc}/tax-status` y precarga con `sunat.ruc_status`. Reutiliza la consulta integrada del comprobante y los padrones importados.
-- [x] **Detracciones (SPOT)**: pendientes, constancias de depósito, alerta de detracciones sin depositar y **archivo de depósito masivo** (layout aislado para verificarlo con la guía vigente).
-- [x] **Retenciones**: cálculo del 3 % con la condición del proveedor (padrones de buenos contribuyentes y agentes). *Pendiente*: emitir el comprobante de retención (requiere un OSE o SEE).
+- [x] **Detracciones SPOT** con pendientes, constancias y alertas. Archivo masivo por internet del adquirente, operación 01, contrastado con el instructivo v3 y pruebas de ancho e importes.
+- [ ] Validar el lote con el importador de SUNAT sin confirmar depósitos.
+- [x] **Retenciones** con cálculo del 3 %, exclusiones y CRE firmado para una factura con pago íntegro en PEN. Muestra ficticia aceptada por SEE beta.
+- [ ] Para emisión fiscal se necesitan controles de correlativos, habilitación del agente, envío productivo, gestión de rechazos y custodia de las constancias.
 - [x] Alertas de **plazo de anotación** (12 periodos) y de detracciones pendientes (`compliance.alerts`).
 
 **Hecho cuando**: el cuadre del mes contra el SIRE sale en un comando o una llamada a la API y lista cada diferencia con su comprobante (`tests/integration/test_tax.py`).
@@ -134,7 +137,8 @@ Cada actor es **idempotente**: recibe un identificador, no el documento, y vuelv
 
 **Objetivo**: que lo aprobado se contabilice y se pague sin volver a digitarlo.
 
-- [x] **Asiento de provisión** según el PCGE (60/63, 40111, 4212 y el destino 9x/79 por centro de costo), cuadrado también en moneda extranjera. Exportación CSV, Excel y plantilla tipo Concar; API JSON para el ERP (Vortex ERP, Odoo). *Pendiente*: la plantilla de Siscont.
+- [x] **Asientos de provisión PCGE** con destino por centro de costo y moneda extranjera. CSV, Excel, Concar, [Siscont vouApp](docs/cuentas-por-pagar.md#siscont) y API JSON.
+- [ ] Comprobar el archivo de provisión en la versión de Siscont de la empresa.
 - [x] **Programación de pagos** por vencimiento o condición de pago, con el neto de retención, detracción y notas de crédito. Se publica a **bank-bot** como partida por pagar (`invoice.payment_scheduled`, `GET /api/v1/payables`).
 - [x] bank-bot confirma el pago (`POST /api/v1/payments`, idempotente) y la factura pasa a **pagada** (`invoice.paid`).
 - [x] **Webhooks firmados** (hechos en la Fase 2) con los eventos `invoice.received`, `invoice.rejected`, `invoice.payment_scheduled` e `invoice.paid`.

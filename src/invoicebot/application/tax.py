@@ -80,6 +80,8 @@ def _read_rows(path: Path) -> list[list[str]]:
             names = [n for n in archive.namelist() if n.lower().endswith((".txt", ".csv"))]
             if not names:
                 raise UserError("El ZIP no contiene un TXT o CSV de la propuesta")
+            if len(names) != 1:
+                raise UserError("Importa un único TXT o CSV por archivo ZIP")
             info = archive.getinfo(names[0])
             if info.file_size > 200 * 1024 * 1024:
                 raise UserError("El archivo de la propuesta supera 200 MB")
@@ -101,7 +103,13 @@ def _read_rows(path: Path) -> list[list[str]]:
 
 
 def import_sire_proposal(
-    ctx: AppContext, path: Path, *, period: str, company_ruc: str | None, created_by: str | None
+    ctx: AppContext,
+    path: Path,
+    *,
+    period: str,
+    company_ruc: str | None,
+    created_by: str | None,
+    source: str = "file",
 ) -> dict[str, Any]:
     """Importa la propuesta del Registro de Compras (RCE) descargada del SIRE (TXT, CSV o ZIP)."""
     period = check_period(period)
@@ -122,14 +130,20 @@ def import_sire_proposal(
         proposal = SireProposal(
             company_id=company_id,
             period=period,
-            source="file",
+            source=source,
             file_name=path.name[:260],
             created_by=created_by,
             created_at=utcnow(),
         )
         for row in rows[1:]:
+            if source == "api" and (
+                len(row) < 3 or row[0].strip() != company_ruc or row[2].strip() != period
+            ):
+                raise UserError("La propuesta contiene un RUC o periodo diferente del solicitado")
             number = cell(row, "number")
             if not number:
+                if source == "api":
+                    raise UserError("La propuesta descargada contiene un comprobante sin número")
                 continue
             proposal.entries.append(
                 SireEntry(
@@ -145,6 +159,8 @@ def import_sire_proposal(
                     raw=json.dumps(row, ensure_ascii=False),
                 )
             )
+        if not proposal.entries:
+            raise UserError("La propuesta no contiene comprobantes")
         proposal.row_count = len(proposal.entries)
         session.add(proposal)
         session.flush()
@@ -405,7 +421,13 @@ def detraction_payment_file(
                     f"La factura {item['invoice']} no tiene cuenta del Banco de la Nación o código"
                 )
             invoice = session.get(Invoice, invoice_id)
-            assert invoice is not None and invoice.issue_date is not None
+            if (
+                not invoice
+                or not invoice.issue_date
+                or invoice.customer_ruc != buyer_ruc
+                or (company_id is not None and invoice.company_id != company_id)
+            ):
+                raise UserError(f"Revisa la fecha y la empresa de la factura #{invoice_id}")
             payments.append(
                 SpotPayment(
                     supplier_ruc=item["supplier_ruc"],

@@ -58,3 +58,7 @@ Thumbs.db
 
 # Clave local de cifrado de proveedores de IA
 .ai-settings.key
+
+*.p12
+*-20-R???-*.zip
+LE*08040003*.TXT

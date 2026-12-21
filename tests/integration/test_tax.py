@@ -364,3 +364,64 @@ def test_taxpayer_cache_respects_company_scope(cached_context, tmp_path):
         assert client.get(url, headers=b).json()["sunat"]["estado_ruc"] == "01"
         ctx.repository.clear_sunat_status(ids["F001-2"])
         assert client.get(url, headers=b).json()["sunat"] is None
+
+
+def test_sire_api_and_adjustments(context: AppContext, tmp_path: Path, monkeypatch):
+    import io
+    import zipfile
+
+    from invoicebot.application import sire
+    from invoicebot.errors import UserError
+
+    add_company(context.companies, ruc=COMPANY, name="Cliente")
+    key = "F001-00001234"
+    invoice_id = _scan(
+        context,
+        tmp_path / "entrada",
+        {
+            "a.xml": builders.ubl_invoice(
+                doc_id=key, taxable="1000.00", igv="180.00", total="1180.00"
+            )
+        },
+    )[key]
+    line = proposal_line("F001", "00001234", "1180.00", "180.00")
+
+    def fetch(row):
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w") as archive:
+            archive.writestr("propuesta.txt", HEADER + "\r\n" + row)
+        monkeypatch.setattr(sire, "download", lambda *a, **kw: ("202600000001", output.getvalue()))
+        return sire.fetch(context, company=COMPANY, period="2026-10", actor="ana", ticket=None)
+
+    for invalid in (line.replace(COMPANY, SUPPLIER), line.replace("202610", "202611")):
+        with pytest.raises(UserError, match="RUC o periodo"):
+            fetch(line + "\r\n" + invalid)
+    result = fetch(line)
+    assert result["rows"] == 1 and result["ticket"] == "202600000001"
+    car = SUPPLIER + "01F0010000001234"
+    change = f"{invoice_id}={car}"
+
+    def export(*changes):
+        return sire.adjustments(
+            context,
+            company=COMPANY,
+            period="2026-10",
+            sequence=1,
+            changes=list(changes),
+            classification="5",
+        )
+
+    approve_invoice(context.review_deps(), invoice_id, user="ana", note="ok", force=True)
+    name, data = export(change)
+    assert name == "LE206012345652026100008040003111201.TXT"
+    assert data.endswith(b"|\r\n")
+    fields = data.decode()[:-3].split("|")
+    assert len(fields) == 37
+    assert fields[:5] == [COMPANY, "Cliente", "202610", "", "15/10/2026"]
+    assert fields[14:16] == ["1000.00", "180.00"]
+    assert fields[24:26] == ["1180.00", "PEN"]
+    assert fields[32] == "5" and fields[36] == car
+    with pytest.raises(UserError, match="repetir"):
+        export(change, change)
+    with pytest.raises(UserError, match="27"):
+        export(f"{invoice_id}=123")

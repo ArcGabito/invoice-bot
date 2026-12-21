@@ -23,7 +23,28 @@ La lectura usa los **encabezados** de la exportación (RUC del proveedor, tipo, 
 | Solo en InvoiceBot | Revisar: otro periodo, anulado o aún no informado por el proveedor |
 | Total, IGV o fecha distintos | Corregir el registro o pedir una nota al proveedor |
 
-> La descarga automática por el API SIRE (credenciales de SUNAT y tickets) está pendiente: se agregará con el manual vigente del API y una cuenta de pruebas.
+### Descarga programada y ajustes
+
+Registra la empresa en InvoiceBot. Configura `INVOICEBOT_SIRE_RUC`, `INVOICEBOT_SIRE_CLIENT_ID`, `INVOICEBOT_SIRE_CLIENT_SECRET`, `INVOICEBOT_SIRE_USER` (usuario SOL sin el RUC) y `INVOICEBOT_SIRE_PASSWORD` para el proceso que descarga. Aísla la configuración de cada empresa. Evita guardar secretos en el repositorio, los argumentos o los parámetros de un trabajo.
+
+```bash
+invoicebot --json sire download --company 20601234565 --period 2026-10
+# Solo para reanudar una solicitud pendiente, con su ticket real
+invoicebot sire download --company 20601234565 --period 2026-10 --ticket 20260100000001
+invoicebot sire reconcile --company 20601234565 --period 2026-10 --xlsx diferencias.xlsx
+```
+
+La descarga solicita un TXT, comprueba el ticket e importa un único archivo del ZIP. Se rechaza el lote si alguna fila tiene otro RUC adquirente o periodo. Al agotar la espera, reanuda con el ticket indicado. Repetir una importación crea otra propuesta. El bot no acepta, reemplaza ni presenta el registro.
+
+Para automatizar, configura `INVOICEBOT_SCHEDULE_SIRE=0 7 2 * *` y el RUC en el programador. El día 2 a las 07:00 de la zona configurada se encola `sire.sync` para el mes anterior. El worker de la cola `sunat` necesita las credenciales para ese RUC. La tarea se puede ejecutar con `invoicebot enqueue sire.sync --wait`. No recibe parámetros y realiza un intento para evitar solicitar tickets repetidos. El programa viene desactivado. Consulta [SIRE Compras v29, servicios 5.1, 5.31, 5.32 y 5.34](https://cpe.sunat.gob.pe/sites/default/files/2026-10/Manual%20de%20servicios%20Web%20Api%20-%20SIRE_Compras%20v29.pdf). La integración se probó con respuestas simuladas.
+
+Para corregir una factura ya anotada, revisa el registro generado y proporciona el ID local y el CAR original de 27 caracteres. Usa un directorio existente y un correlativo libre de 01 a 99. Por ejemplo, con datos de prueba
+
+```bash
+invoicebot sire adjustments 123=2010004721801F0010000001234 --company 20601234565 --period 2026-10 --sequence 1 --directory .
+```
+
+El TXT sigue el [anexo 12 y la tabla 13 del RCE](https://www.sunat.gob.pe/legislacion/superin/2022/anexo-040-2022.pdf). El campo 4 queda vacío y el 37 lleva el CAR que el operador debe cotejar con el registro original. Puedes repetir el argumento ID=CAR para más facturas. Indica `--classification 1` a `5` si corresponde el campo 33, con la misma clasificación para todo el archivo. Se admite una empresa operativa con contabilidad en soles, facturas nacionales 01 aprobadas en PEN con IGV destinado a operaciones gravadas, sin ISC ni anticipos. Quedan fuera las altas, eliminaciones y compras a no domiciliados. Antes de presentar, coteja la [estructura vigente](https://cpe.sunat.gob.pe/estructura-de-archivos) y valida el archivo en SIRE.
 
 ## Reverificación antes del cierre
 
@@ -64,7 +85,7 @@ invoicebot detractions deposit 120 --constancia 123456789 --date 2026-11-05 --am
 ```
 
 - El depósito va en **soles enteros** (redondeo sin decimales).
-- El archivo de depósito masivo es de ancho fijo: cabecera del adquirente y una línea por comprobante con la cuenta del Banco de la Nación, el código del bien o servicio, el periodo y el comprobante. **Verifica el layout con la guía vigente de SUNAT antes de subirlo**; está aislado en `domain/tax.py::spot_payment_file`.
+- **Regenera los lotes antiguos antes de usarlos.** La implementación anterior podía representar un importe incorrecto. El formato contrastado con el [instructivo SUNAT v3, apartado 5.3.1, caso 1](https://www.sunat.gob.pe/orientacion/Detracciones/InstructivoPagoMasivonuevaversionv3.pdf) es el del adquirente por internet, operación 01. Usa ASCII, cabecera de 68 bytes y detalles de 107, más CRLF por línea, con un máximo de 200 000 bytes. S/ 142 se escribe `000000000014200`. La cuenta tiene 11 dígitos. El perfil restringe boletas al bien 040. Verifica en el importador la cuenta, el código vigente, el periodo y la suma antes de autorizar un depósito. No se ha enviado dinero ni probado el cargador externo.
 - `compliance.alerts` avisa (evento `detraction.pending`) las facturas autorizadas para pago con la detracción sin depositar.
 
 ## Retenciones del IGV (3 %)
@@ -79,6 +100,21 @@ invoicebot taxpayers retentions --month 2026-10 --company 20601234565
 ```
 
 No se retiene si: la operación está sujeta a detracción, el proveedor es agente de retención, de percepción o buen contribuyente, el comprobante no es factura ni nota de débito, o el importe no supera S/ 700.
+
+### Comprobante electrónico de retención
+
+```bash
+# Certificado temporal y datos ficticios, sin conexión
+invoicebot taxpayers cre R001-1 --directory . --demo
+# Único envío externo disponible, solo una muestra fija a SEE beta
+invoicebot taxpayers cre R001-2 --directory . --demo --send-beta
+# Firma local de un pago registrado. Sustituye 123 por el ID del pago.
+invoicebot taxpayers cre R001-3 --directory . --payment-id 123
+```
+
+Usa un directorio privado, separado para pruebas y documentos de empresa. Para firmar un pago configura `INVOICEBOT_CRE_RUC`, `INVOICEBOT_CRE_PFX` (ruta al PKCS#12 montado en solo lectura) e `INVOICEBOT_CRE_PASSWORD` mediante secretos en el proceso de firma. Comprueba la titularidad del certificado y los padrones. Se exige factura 01 en PEN revisada, autorizada y pagada en un solo abono por el neto tras la retención. No se admiten pagos parciales.
+
+El proceso crea el ZIP con el XML y comprueba su firma RSA-SHA256. La prueba beta usa un certificado temporal y guarda también el ZIP de la constancia si coinciden el nombre, la referencia y el código 0. La prueba carece de valor fiscal. El sistema no reserva correlativos entre instalaciones ni envía pagos de empresa a SUNAT. Consulta la [guía XML del CRE](https://orientacion.sunat.gob.pe/sites/default/files/inline-files/Guia_XML_Retencion_v1_2_0.pdf) y el [manual del SEE](https://cpe.sunat.gob.pe/sites/default/files/inline-files/manual_programador%20%281%29.pdf).
 
 ## Plazo del crédito fiscal
 

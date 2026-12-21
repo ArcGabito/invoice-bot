@@ -50,6 +50,7 @@ def configured_schedules(config: Config) -> list[dict[str, Any]]:
         ("approvals", s.approvals, "approvals.remind", config.purchasing.enabled),
         ("webhooks", s.webhooks, "webhooks.sweep", True),
         ("reverify", s.reverify, "sunat.reverify", config.sunat.enabled),
+        ("sire", s.sire, "sire.sync", bool(config.secret("INVOICEBOT_SIRE_RUC"))),
         ("compliance", s.compliance, "compliance.alerts", True),
     ]
     return [

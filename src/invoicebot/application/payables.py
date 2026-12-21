@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from invoicebot.context import AppContext
+    from invoicebot.infrastructure.retention import Retention
 
 PAYABLE = ("approved", "not_required")
 
@@ -528,3 +529,48 @@ def add_cost_center(
         center.name, center.destination_account, center.active = name, destination_account, True
         session.add(center)
         return {"code": code, "name": name, "destination_account": destination_account}
+
+
+def retention_for_payment(ctx: AppContext, payment_id: int) -> Retention:
+    """Comprobante para un pago íntegro y neto de una sola factura nacional en soles."""
+    from invoicebot.infrastructure.retention import Retention
+
+    with ctx.db.session() as session:
+        payment = session.get(Payment, payment_id)
+        if payment is None:
+            raise UserError("No existe el pago")
+        invoice = session.get(Invoice, payment.invoice_id)
+        if (
+            not invoice
+            or not invoice.company_id
+            or invoice.approval_status not in PAYABLE
+            or invoice.payment_status != "paid"
+            or invoice.review_status != "approved"
+            or invoice.document_type != "01"
+            or invoice.currency != "PEN"
+            or not invoice.issue_date
+            or not invoice.total_cents
+        ):
+            raise UserError("Se necesita una factura en PEN aprobada y pagada")
+        buyer = session.get(Company, invoice.company_id)
+        net, retention, _ = _net_payable(session, invoice)
+        if (
+            not buyer
+            or buyer.ruc != invoice.customer_ruc
+            or not retention
+            or net != payment.amount_cents
+            or invoice.paid_cents != net
+            or invoice.payable_cents != net
+        ):
+            raise UserError("No corresponde retención o el pago no es único e íntegro")
+        return Retention(
+            buyer.ruc,
+            buyer.name,
+            invoice.supplier_ruc or "",
+            invoice.supplier_name or "",
+            invoice.label,
+            invoice.issue_date,
+            payment.paid_on,
+            invoice.total_cents,
+            retention,
+        )
