@@ -4,7 +4,7 @@
 // Sin dependencias externas ni innerHTML con datos: todo el texto se inserta con textContent.
 
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
-const state = { view: 'pending', initial: true, selected: null, meta: null, detail: null };
+const state = { view: 'pending', selected: null, meta: null, detail: null };
 
 const STATUS_LABELS = {
   valid: 'válida', warning: 'advertencias', error: 'errores',
@@ -73,6 +73,7 @@ const queue = document.querySelector('.queue');
 const previewPanel = document.querySelector('.preview');
 const search = document.getElementById('search');
 const detail = document.getElementById('detail');
+const audit = document.getElementById('audit');
 function showQueue() {
   previewPanel.hidden = true;
   queue.hidden = false;
@@ -80,6 +81,7 @@ function showQueue() {
 }
 document.getElementById('back').onclick = () => {
   showQueue();
+  filterQueue();
   document.querySelector('#queue-list .selected button')?.focus();
 };
 function filterQueue() {
@@ -90,6 +92,9 @@ function filterQueue() {
     row.hidden = !row.textContent.toLocaleLowerCase('es').includes(term);
     if (!row.hidden) visible++;
   }
+  const selected = document.querySelector('#queue-list tr.selected:not([hidden])');
+  audit.hidden = !selected;
+  detail.hidden = !selected && previewPanel.hidden;
   document.getElementById('queue-notes').textContent = visible ? '' :
     rows.length ? 'Sin coincidencias en esta bandeja.' : 'No hay comprobantes en esta bandeja.';
 }
@@ -125,11 +130,13 @@ async function loadQueue() {
   document.getElementById('documents-list').replaceChildren(
     ...documents.map((d) => el('li', { class: 'small' }, `${d.file_name}: ${d.status === 'needs_ocr' ? 'requiere OCR' : d.error_message ?? d.error_kind}`)),
   );
-  if (state.initial && data.items.length && matchMedia('(min-width: 961px)').matches) {
-    state.initial = false;
-    await select(data.items[0].invoice_id);
+  if (state.selected && !list.querySelector('tr.selected') && !queue.hidden) {
+    state.selected = state.detail = null;
   }
-  state.initial = false;
+  const first = list.querySelector('tr:not([hidden])');
+  if (!state.selected && first && !queue.hidden && matchMedia('(min-width: 961px)').matches) {
+    await select(Number(first.dataset.id));
+  }
 }
 
 let selection = 0;
@@ -145,8 +152,9 @@ async function select(invoiceId) {
     row.querySelector('button').setAttribute('aria-pressed', active);
   }
   renderDetail();
+  filterQueue();
   detail.scrollTop = 0;
-  if (matchMedia('(max-width: 960px)').matches) detail.scrollIntoView();
+  if (matchMedia('(max-width: 960px)').matches) audit.scrollIntoView({block:'start'});
 }
 
 function renderPreview() {
@@ -168,12 +176,26 @@ function fieldValue(invoice, field) {
 
 function renderDetail() {
   const { invoice, issues, actions, mail_origins: origins } = state.detail;
-  const fields = state.meta.fields.map((field) =>
+  const inputFor = field =>
     el('label', {}, FIELD_LABELS[field] ?? field,
       el('input', { name: field, value: fieldValue(invoice, field), dataset: { original: fieldValue(invoice, field) },
-        oninput: (e) => e.target.classList.toggle('changed', e.target.value !== e.target.dataset.original) })),
-  );
-  const form = el('form', { class: 'fields', onsubmit: (e) => e.preventDefault() }, fields);
+        oninput: (e) => e.target.classList.toggle('changed', e.target.value !== e.target.dataset.original) }));
+  const form = el('form', { class: 'fields', onsubmit: (e) => e.preventDefault() });
+  const groups = [
+    ['Datos del comprobante', ['document_type','currency','series','number','issue_date','due_date']],
+    ['Emisor y cliente', ['supplier_name','supplier_ruc','supplier_country','supplier_tax_id','customer_name','customer_ruc']],
+    ['Importes e impuestos', ['total','igv','subtotal','taxable_amount','exempt_amount','unaffected_amount',
+      'discount_amount','prepaid_amount','isc','icbper','other_charges','other_taxes']],
+    ['Detracción', ['detraction_code','detraction_percent','detraction_account','detraction_amount']]
+  ];
+  const remaining = new Set(state.meta.fields);
+  function group(title, names, open = false) {
+    const fields = names.filter(name => remaining.delete(name));
+    if (fields.length) form.append(el('details', {open: open ? '' : null},
+      el('summary', {}, title), el('div', {class:'field-grid'}, fields.map(inputFor))));
+  }
+  groups.forEach(([title,names], index) => group(title,names,index === 0 && matchMedia('(min-height: 950px)').matches));
+  group('Otros datos', [...remaining]);
   const note = el('textarea', { rows: '2', maxlength: '1000' });
   const rejected = invoice.review_status === 'rejected';
   const run = (fn) => async () => {
@@ -205,7 +227,7 @@ function renderDetail() {
   );
   const issueList = el('ul', { class: 'issues' }, issues.map((issue) =>
     el('li', { class: `${issue.severity} ${issue.resolved_at ? 'resolved' : ''}` },
-      el('strong', {}, `${SEVERITY_LABELS[issue.severity]} · ${issue.rule_code}`), ' ', issue.message,
+      el('strong', {title:issue.rule_code}, SEVERITY_LABELS[issue.severity]), ' · ', issue.message,
       issue.expected_value || issue.actual_value
         ? el('div', { class: 'small muted' }, `esperado: ${issue.expected_value ?? '—'} · encontrado: ${issue.actual_value ?? '—'}`)
         : null,
@@ -220,6 +242,15 @@ function renderDetail() {
     actions.map((a) => el('tr', {},
       el('td', {}, fmtDate(a.created_at)), el('td', {}, a.user), el('td', {}, a.action),
       el('td', {}, [a.field, a.old_value !== null || a.new_value !== null ? `${a.old_value ?? ''} → ${a.new_value ?? ''}` : '', a.note].filter(Boolean).join(' · ')))));
+  const identifier = [invoice.series, invoice.number].filter(Boolean).join('-') || invoice.file_name;
+  const unresolved = issues.filter(i => !i.resolved_at && i.severity !== 'info').length;
+  audit.replaceChildren(
+    el('h2', {}, 'Validación · ', identifier),
+    unresolved ? el('p', {}, 'Incidencias pendientes de resolver: ', unresolved)
+      : el('p', {}, 'Sin incidencias pendientes.'),
+    issueList,
+  );
+  if (actions.length) audit.append(el('details', {}, el('summary', {}, 'Historial de cambios (' + actions.length + ')'), history));
   const fileType = (invoice.file_name || '').split('.').pop().slice(0, 4).toUpperCase();
   detail.replaceChildren(
     el('div', {class:'metadata'}, el('span', {}, invoice.issue_date ?? 'Sin fecha'), badge(invoice.review_status)),
@@ -234,9 +265,8 @@ function renderDetail() {
     origins.length
       ? el('div', { class: 'small muted' }, `Llegó por correo: ${origins.map((o) => `${o.sender ?? '?'} · «${o.subject ?? ''}»`).join('; ')}`)
       : '',
-    form, el('label', {}, 'Nota para aprobar con errores o rechazar', note), actionsBar,
-    el('h3', {}, 'Incidencias'), issueList,
-    el('h3', {}, 'Historial'), history,
+    form, el('label', {}, 'Nota de revisión', note),
+    el('p', {class:'small'}, 'Obligatoria para aprobar con errores o rechazar.'), actionsBar,
   );
 }
 
@@ -250,7 +280,9 @@ async function main() {
     if (state.view === button.dataset.view) return;
     selection++;
     state.selected = state.detail = null;
-    detail.replaceChildren(el('p', {class:'muted'}, 'Elige una factura de la lista.'));
+    detail.hidden = audit.hidden = true;
+    detail.replaceChildren();
+    audit.replaceChildren();
     document.getElementById('queue-list').replaceChildren();
     state.view = button.dataset.view;
     search.value = '';

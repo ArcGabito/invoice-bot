@@ -278,3 +278,34 @@ def test_manage_ai_across_replicas(config, clean_db, monkeypatch):
         with clean_db.begin() as conn:
             assert conn.execute(text("SELECT encrypted_key FROM ai_settings")).scalar_one() is None
     worker.close()
+
+
+def test_check_extraction_only_admin_without_writes(config, clean_db, monkeypatch):
+    from invoicebot.infrastructure.ai.settings import AISettings, save_settings
+
+    ctx = AppContext(config)
+    add_user(ctx.users, "admin", password=PASSWORD)
+    add_user(ctx.users, "auditor", role="auditor", password=PASSWORD)
+    settings = AISettings(
+        "azure", "https://demo.openai.azure.com/openai/v1", "test", "managed_identity"
+    )
+    save_settings(clean_db, config, settings, "admin")
+    calls = []
+
+    def verify(config, active):
+        calls.append(active)
+        return {"ok": True, "auth": active.auth}
+
+    monkeypatch.setattr("invoicebot.api.admin.verify_extraction", verify)
+    path = "/api/v1/admin/check-ai/extraction?revision="
+    with TestClient(create_app(ctx), base_url=URL) as client:
+        headers = login(client, "auditor")
+        assert client.post(path + "1", headers=headers).status_code == 403
+        headers = login(client, "admin")
+        assert client.post(path + "1").status_code == 403
+        assert client.post(path + "0", headers=headers).status_code == 409
+        assert not calls
+        res = client.post(path + "1", headers=headers)
+        assert res.status_code == 200 and res.json()["auth"] == "managed_identity"
+        assert calls == [ctx.ai_settings] and ctx.ai_settings.revision == 1
+        assert ctx.repository.search_invoices()[1] == 0

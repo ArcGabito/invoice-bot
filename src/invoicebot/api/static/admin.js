@@ -4,6 +4,20 @@ const $ = id => document.getElementById(id);
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
 const titles = { resumen: 'Resumen general', trabajos: 'Trabajos', empresas: 'Empresas', usuarios: 'Usuarios', servicios: 'Servicios' };
 const states = { succeeded: 'Completado', queued: 'En cola', running: 'En curso', failed: 'Fallido', retrying: 'Reintento', cancelled: 'Cancelado' };
+const tasks = {
+  'inbox.collect':'Recoger comprobantes', 'documents.scan':'Buscar documentos',
+  'documents.process':'Procesar documento', 'documents.retry':'Reintentar documentos',
+  'fx.fetch':'Consultar tipo de cambio', 'sunat.verify':'Verificar en SUNAT',
+  'sunat.ruc_status':'Consultar RUC', 'exports.monthly':'Exportar el mes',
+  'db.backup':'Crear copia de seguridad', 'jobs.purge':'Limpiar historial',
+  'bot.cycle':'Ejecutar ciclo completo', 'purchasing.match':'Comparar con orden de compra',
+  'approvals.start':'Solicitar aprobación de pago', 'approvals.remind':'Recordar aprobaciones',
+  'webhooks.deliver':'Enviar notificación web', 'webhooks.sweep':'Revisar notificaciones pendientes',
+  'sunat.reverify':'Revalidar en SUNAT', 'compliance.alerts':'Consultar alertas tributarias',
+  'payments.schedule':'Programar pago'
+};
+const taskLabel = id => Object.hasOwn(tasks,id) ? tasks[id] : id;
+const authLabels = {managed_identity:'Identidad administrada', api_key:'API key', none:'Sin clave'};
 const reviews = { approved: 'Aprobados', pending: 'Por revisar', rejected: 'Rechazados' };
 const roles = Object.fromEntries([...document.querySelectorAll('#access option')].map(o => [o.value, o.text]));
 const number = n => n == null ? '—' : n.toLocaleString('es-PE');
@@ -51,7 +65,11 @@ function table(id, headers, rows, empty) {
   const body = t.createTBody();
   for (const cells of rows) {
     const row = body.insertRow();
-    cells.forEach(value => row.insertCell().append(value ?? '—'));
+    cells.forEach((value, i) => {
+      const cell = row.insertCell();
+      cell.dataset.label = headers[i];
+      cell.append(value ?? '—');
+    });
   }
   root.replaceChildren(t);
 }
@@ -81,12 +99,15 @@ function svg(tag, attributes) {
 function drawChart() {
   const width = $('chart').clientWidth;
   if (!width || !chartData) return;
-  const chart = svg('svg', {viewBox:'0 0 ' + width + ' 210', 'aria-label':'Comprobantes por día de recepción, UTC'});
+  const height = $('chart').clientHeight;
+  const baseline = height - 28;
+  const scale = baseline - 10;
+  const chart = svg('svg', {viewBox:'0 0 ' + width + ' ' + height, 'aria-label':'Comprobantes por día de recepción, UTC'});
   const max = Math.ceil(Math.max(1, ...chartData.map(d => d.received)) / 4) * 4;
   const left = 16 + String(max).length * 7;
   const step = (width - left) / chartData.length;
   for (let i = 0; i <= 4; i++) {
-    const y = 178 - i * 42;
+    const y = baseline - i * scale / 4;
     chart.append(svg('line', {x1:left, x2:width, y1:y, y2:y, 'stroke-dasharray':i ? '4 4' : ''}));
     const text = svg('text', {x:left-10, y:y+4, 'text-anchor':'end'});
     text.textContent = max * i / 4;
@@ -96,14 +117,14 @@ function drawChart() {
     const x = left + (d.day - 1) * step;
     const label = 'Día ' + d.day + ' · ' + d.received + ' recibidos · ' + d.straight_through + ' sin intervención';
     const group = svg('g', {tabindex:0, role:'img', 'aria-label':label});
-    group.append(svg('rect', {x, y:6, width:step, height:174, fill:'transparent'}));
+    group.append(svg('rect', {x, y:6, width:step, height:scale+6, fill:'transparent'}));
     for (const [value, color] of [[d.received,'blue'], [d.straight_through,'teal']]) {
       if (!value) continue;
-      const h = 168 * value / max;
-      group.append(svg('rect', {x:x + step * .17, y:178-h, height:h, width:step * .66, class:'bar ' + color, rx:2}));
+      const h = scale * value / max;
+      group.append(svg('rect', {x:x + step * .17, y:baseline-h, height:h, width:step * .66, class:'bar ' + color, rx:2}));
     }
     if ((d.day-1) % (step < 15 ? 5 : 3) === 0) {
-      const text = svg('text', {x:x + step/2, y:199, 'text-anchor':'middle'});
+      const text = svg('text', {x:x + step/2, y:height-8, 'text-anchor':'middle'});
       text.textContent = d.day;
       group.append(text);
     }
@@ -119,9 +140,11 @@ new ResizeObserver(drawChart).observe($('chart'));
 function overview(data) {
   for (const id of ['received','paid','authorized']) $(id).textContent = number(data[id]);
   $('pending').textContent = number(data.review.pending || 0);
+  $('chart').hidden = $('chart-detail').hidden = !data.received;
+  $('no-activity').hidden = Boolean(data.received);
   chartData = data.daily;
   drawChart();
-  $('chart-detail').textContent = data.received ? 'Día de recepción (UTC) · Selecciona una barra para ver el detalle.' : 'Sin comprobantes en este periodo.';
+  $('chart-detail').textContent = data.received ? 'Día de recepción (UTC) · Selecciona un día para ver sus cifras.' : 'Sin comprobantes en este periodo.';
   $('total').textContent = number(data.received);
   const circle = {cx:60, cy:60, r:51, pathLength:100, transform:'rotate(-90 60 60)'};
   $('ring').replaceChildren(svg('circle', circle));
@@ -146,10 +169,14 @@ function overview(data) {
 }
 
 function jobTable(items, recent = false) {
-  const headers = ['Tarea','Inicio en cola','Estado'];
-  if (!recent) headers.push('Cola','Intentos','Acción');
+  const headers = ['Tarea','Fecha y hora','Estado'];
+  const hasActions = !recent && items.some(j => ['cancelled','failed','queued','retrying'].includes(j.status));
+  if (!recent) headers.push('Cola','Intentos');
+  if (hasActions) headers.push('Acción');
   const rows = items.map(job => {
-    const row = [job.task, date(job.created_at), badge(states[job.status], job.status)];
+    const task = node('span',taskLabel(job.task));
+    task.title = job.task;
+    const row = [task, date(job.created_at), badge(states[job.status], job.status)];
     if (recent) return row;
     const retry = ['cancelled','failed'].includes(job.status);
     const cancel = ['queued','retrying'].includes(job.status);
@@ -159,28 +186,67 @@ function jobTable(items, recent = false) {
       await api('jobs/' + job.id + (retry ? '/retry' : '/cancel'), 'POST');
       await refresh();
     }) : '—';
-    row[0] = '#' + job.id + ' · ' + job.task;
-    return [...row, job.queue, job.attempts + '/' + job.max_attempts, action];
+    task.prepend('#' + job.id + ' · ');
+    return [...row, job.queue, job.attempts + '/' + job.max_attempts, ...(hasActions ? [action] : [])];
   });
   table(recent ? 'recent' : 'jobs', headers, rows, 'No hay trabajos para mostrar.');
 }
 
 function displayServices(data) {
   $('edit-ai').onclick = () => aiForm(data);
+  $('active-ai').replaceChildren(
+    pair('Proveedor', data.provider === 'mock' ? 'Simulado' : aiLabels[data.provider]),
+    pair(data.provider === 'azure' ? 'Despliegue' : 'Modelo',data.model),
+    pair('Autenticación',authLabels[data.ai.auth]),
+    pair('Configuración', data.ai.revision ? 'Panel · versión ' + data.ai.revision : 'Entorno')
+  );
   $('services').replaceChildren(
     pair('SQL Server','Conectado'),
     pair('Cola · ' + data.queue, data.queue_ok ? 'Disponible' : 'Sin conexión'),
-    pair('Proveedor de IA', data.provider === 'mock' ? 'Simulado' : aiLabels[data.provider] + ' · ' + data.model),
-    pair('Configuración de IA', data.ai.revision ? 'Panel · versión ' + data.ai.revision : 'Despliegue'),
     pair('Verificación SUNAT', data.sunat ? 'Activada' : 'Desactivada'),
     pair('Correo', data.mail === 'none' ? 'Desactivado' : data.mail),
     pair('Inicio de sesión OIDC', data.sso ? 'Activado' : 'Desactivado')
   );
   $('check-ai').disabled = data.provider === 'mock';
+  const verify = $('verify-ai');
+  const result = $('verify-result');
+  verify.disabled = data.provider === 'mock';
+  result.className = '';
+  result.textContent = data.provider === 'mock' ? 'Configura un proveedor real para ejecutar las pruebas.' : '';
+  const current = generation;
+  verify.onclick = async () => {
+    if (!confirm('Se enviará una factura ficticia al modelo activo. La consulta puede generar un cargo. ¿Continuar?')) return;
+    verify.disabled = true;
+    result.className = '';
+    result.textContent = 'Validando la extracción de una factura ficticia…';
+    try {
+      const report = await api('admin/check-ai/extraction?revision=' + data.ai.revision, 'POST');
+      if (generation !== current) return;
+      result.className = 'success';
+      result.textContent = [
+        'Extracción correcta', report.model, authLabels[report.auth], report.fields.length + ' campos verificados',
+        number(Math.round(report.elapsed_ms / 10) / 100) + ' s'
+      ].join(' · ');
+    } catch (error) {
+      if (generation === current) { result.className = 'error'; result.textContent = error.message; }
+    } finally {
+      if (generation === current) verify.disabled = false;
+    }
+  };
   $('counts').replaceChildren(...Object.entries(states).map(([state,label]) =>
-    pair(label, number(data.jobs.filter(j => j.status === state).reduce((n,j) => n + j.n, 0)))));
+    pair(label, number(data.jobs.filter(j => j.status === state).reduce((n,j) => n + j.n, 0)), 'dot ' + state)));
 }
-function displayUsers(items) {
+function directory(type, items, text, render) {
+  const input = $('find-' + type);
+  input.oninput = () => {
+    const term = normalize(input.value.trim());
+    const matches = items.filter(item => normalize(text(item)).includes(term));
+    $(type + '-count').textContent = number(matches.length) + ' de ' + number(items.length);
+    render(matches, 'Sin coincidencias. Prueba con otro término.');
+  };
+  input.oninput();
+}
+function displayUsers(items, empty) {
   const names = new Map(companies.map(c => [c.id, c.name]));
   const rows = items.map(user => {
     const name = node('strong', user.display_name);
@@ -203,7 +269,7 @@ function displayUsers(items) {
       user.active ? badge('Activo', 'succeeded') : badge('Inactivo', 'cancelled'),
       actions];
   });
-  table('users', ['Nombre','Rol','Empresas','Último ingreso','Estado','Acceso'], rows, 'Sin usuarios.');
+  table('users', ['Nombre','Rol','Empresas','Último ingreso','Estado','Acceso'], rows, empty);
 }
 async function refresh() {
   const id = ++generation;
@@ -238,13 +304,14 @@ async function refresh() {
       overview(data);
       jobTable(jobs.items, true);
     } else if (view === 'empresas') {
-      table('companies', ['Razón social','RUC','Agente de retención','Buen contribuyente','Estado'],
-        companies.map(c => [c.name, c.ruc, c.retention_agent ? 'Sí' : 'No', c.good_taxpayer ? 'Sí' : 'No',
-          c.active ? badge('Activa','succeeded') : badge('Inactiva','cancelled')]), 'Registra tu primera empresa para asignar sus comprobantes.');
+      directory('company', companies, c => c.name + ' ' + c.ruc, (items, empty) =>
+        table('companies', ['Razón social','RUC','Agente de retención','Buen contribuyente','Estado'],
+          items.map(c => [c.name, c.ruc, c.retention_agent ? 'Sí' : 'No', c.good_taxpayer ? 'Sí' : 'No',
+          c.active ? badge('Activa','succeeded') : badge('Inactiva','cancelled')]), companies.length ? empty : 'Registra tu primera empresa para asignar sus comprobantes.'));
     } else if (view === 'usuarios') {
       const data = await api('admin/users');
       if (id !== generation) return;
-      displayUsers(data.items);
+      directory('user', data.items, u => [u.display_name,u.username,roles[u.role]].join(' '), displayUsers);
     } else if (view === 'trabajos') {
       const params = new URLSearchParams({limit:pageSize + 1,offset:page * pageSize});
       if ($('job-filter').value) params.set('status',$('job-filter').value);
@@ -258,7 +325,7 @@ async function refresh() {
         dateStyle:'short', timeStyle:'short', timeZone:$('schedules').dataset.timezone
       });
       table('schedules', ['Tarea','Cron','Próxima ejecución','Estado','Horario'], schedules.items.map(s =>
-        [s.task,s.cron,s.enabled && s.next_run_at ? clock.format(new Date(s.next_run_at)) : '—',
+        [taskLabel(s.task),s.cron,s.enabled && s.next_run_at ? clock.format(new Date(s.next_run_at)) : '—',
           s.enabled ? badge('Activa','succeeded') : badge('Pausada','cancelled'),
           button('Editar', () => scheduleForm(s))]), 'Sin programaciones registradas.');
     } else {
