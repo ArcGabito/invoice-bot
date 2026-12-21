@@ -181,7 +181,7 @@ def _version(value: bool) -> None:
 
 @app.callback()
 def main_options(
-    provider: Annotated[str | None, typer.Option(help="anthropic | ollama | mock")] = None,
+    provider: Annotated[str | None, typer.Option(help="ollama | azure | compatible | mock")] = None,
     data_dir: Annotated[str | None, typer.Option(help="Directorio de datos")] = None,
     concurrency: Annotated[
         int | None, typer.Option(min=1, max=16, help="Documentos a la vez")
@@ -1322,7 +1322,11 @@ def doctor() -> None:
             check("OCR (Tesseract)", lambda: ocr.ping() if ocr else "desactivado")
         else:
             check("OCR", lambda: f"motor {engine}", optional=True)
-        check(f"IA ({ctx.config.ai_provider})", ctx.ai_provider.ping)
+
+        def check_ai() -> str:
+            return ctx.ai_provider.ping()
+
+        check("IA", check_ai)
         if ctx.config.sunat.enabled:
             check("SUNAT", lambda: ctx.sunat_client().ping())
         else:
@@ -1351,14 +1355,23 @@ def show_config() -> None:
 
     def command(ctx: AppContext, out: Out) -> int:
         c = ctx.config
-        out.line(f"Proveedor de IA:     {c.ai_provider}")
-        if c.ai_provider == "anthropic":
-            out.line(f"  Modelo:            {c.anthropic.model} (effort {c.anthropic.effort})")
-            out.line(
-                f"  ANTHROPIC_API_KEY: {'definida' if c.anthropic.api_key_set else 'no definida'}"
-            )
-        if c.ai_provider == "ollama":
-            out.line(f"  Ollama:            {c.ollama.url} · {c.ollama.model}")
+        from invoicebot.infrastructure.ai.settings import defaults
+
+        source = "environment"
+        try:
+            if not c.ai_override:
+                ctx.ensure_schema(migrate=False)
+            settings = ctx.ai_settings
+            if settings.revision:
+                source = "panel"
+        except Exception:
+            settings = defaults(c)
+            source = "environment_fallback"
+            out.line("No se pudo leer la configuración de IA del panel. Se muestra el entorno.")
+        out.line(f"Proveedor de IA:     {settings.provider}")
+        out.line(f"  Modelo:            {settings.model}")
+        out.line(f"  Endpoint:          {settings.endpoint}")
+        out.line(f"  Autenticación:     {settings.auth}")
         out.line(
             f"Base de datos:       SQL Server {ctx.db.describe()} · cifrado {'sí' if c.db.encrypt else 'no'}"
         )
@@ -1387,12 +1400,9 @@ def show_config() -> None:
         )
         out.data(
             {
-                "ai_provider": c.ai_provider,
-                "anthropic": {
-                    "model": c.anthropic.model,
-                    "effort": c.anthropic.effort,
-                    "api_key": c.anthropic.api_key_set,
-                },
+                "ai_provider": settings.provider,
+                "ai_source": source,
+                "ai": settings.public(),
                 "database": ctx.db.describe(),
                 "ocr": c.ocr.engine,
                 "sunat": c.sunat.enabled,

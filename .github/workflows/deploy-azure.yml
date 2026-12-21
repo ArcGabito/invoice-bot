@@ -1,6 +1,6 @@
 # Despliegue manual en Azure Container Apps (API, workers, programador y migraciones).
 # Requiere una federación OIDC de GitHub con Microsoft Entra y estos secretos del
-# repositorio: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID y, para Claude, ANTHROPIC_API_KEY.
+# repositorio: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID.
 # Guía: docs/despliegue-azure.md
 name: Deploy Azure
 
@@ -22,8 +22,8 @@ on:
       ai_provider:
         description: Proveedor de IA
         type: choice
-        options: [anthropic, ollama]
-        default: anthropic
+        options: [ollama, azure, compatible]
+        default: ollama
       ollama_model:
         description: Modelo para el servidor privado de Ollama
         default: 'qwen3.5:4b'
@@ -41,21 +41,15 @@ jobs:
       LOCATION: ${{ inputs.location }}
       IMAGE_TAG: ${{ inputs.image_tag }}
       AI_PROVIDER: ${{ inputs.ai_provider }}
+      AI_ENDPOINT: ${{ vars.INVOICEBOT_AI_ENDPOINT }}
+      AI_MODEL: ${{ vars.INVOICEBOT_AI_MODEL }}
+      AI_ALLOWED_ORIGINS: ${{ vars.INVOICEBOT_AI_ALLOWED_ORIGINS }}
       OLLAMA_URL: ${{ vars.INVOICEBOT_OLLAMA_URL }}
       OLLAMA_MODEL: ${{ inputs.ollama_model }}
       SUBNET_ID: ${{ vars.INVOICEBOT_INFRASTRUCTURE_SUBNET_ID }}
       PUBLIC_URL: ${{ vars.INVOICEBOT_PUBLIC_URL }}
     steps:
       - uses: actions/checkout@v7
-      - name: Comprobar configuración de IA
-        env:
-          ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: |
-          if [[ "$AI_PROVIDER" == ollama ]]; then
-            [[ "$OLLAMA_URL" =~ ^https?://.+ && -n "$OLLAMA_MODEL" ]] || { echo "Configura INVOICEBOT_OLLAMA_URL y el modelo de Ollama"; exit 1; }
-          else
-            test -n "$ANTHROPIC_KEY" || { echo "Falta ANTHROPIC_API_KEY"; exit 1; }
-          fi
       - uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -67,17 +61,18 @@ jobs:
         id: bicep
         env:
           BOOTSTRAP_TOKEN: ${{ secrets.INVOICEBOT_BOOTSTRAP_TOKEN }}
-          ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AI_KEY: ${{ secrets[format('INVOICEBOT_{0}_API_KEY', inputs.ai_provider)] }}
+          SETTINGS_KEY: ${{ secrets.INVOICEBOT_AI_SETTINGS_KEY }}
         run: |
-          if [[ "$AI_PROVIDER" == ollama ]]; then ANTHROPIC_KEY=''; fi
           outputs=$(az deployment group create \
             -g "$RG" \
             -f deploy/azure/main.bicep \
             -p deploy/azure/main.parameters.json \
             -p image="ghcr.io/arcgabito/invoice-bot:$IMAGE_TAG" \
             -p aiProvider="$AI_PROVIDER" ollamaUrl="$OLLAMA_URL" ollamaModel="$OLLAMA_MODEL" \
+            -p aiAllowedOrigins="$AI_ALLOWED_ORIGINS" \
             -p infrastructureSubnetId="$SUBNET_ID" publicUrl="$PUBLIC_URL" \
-            -p anthropicApiKey="$ANTHROPIC_KEY" bootstrapToken="$BOOTSTRAP_TOKEN" \
+            -p aiEndpoint="$AI_ENDPOINT" aiModel="$AI_MODEL" aiApiKey="$AI_KEY" aiSettingsKey="$SETTINGS_KEY" bootstrapToken="$BOOTSTRAP_TOKEN" \
             --query properties.outputs -o json)
           echo "$outputs" | jq '{apiUrl, adminUrl, mode, migrateJob, schedulerJob, cycleJob}'
           echo "migrate_job=$(echo "$outputs" | jq -r .migrateJob.value)" >> "$GITHUB_OUTPUT"

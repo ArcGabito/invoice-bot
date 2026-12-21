@@ -2,17 +2,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from invoicebot.config import load_config
 from invoicebot.errors import ConfigError, DocumentReadError, ExtractionError
-from invoicebot.infrastructure.ai.anthropic_provider import AnthropicProvider
 from invoicebot.infrastructure.ai.mock_provider import MockProvider
 from invoicebot.infrastructure.ai.ollama_provider import OllamaProvider, parse_chat_response
-from invoicebot.infrastructure.ai.schema import Extraction, empty_extraction
+from invoicebot.infrastructure.ai.schema import empty_extraction
 from invoicebot.infrastructure.db.connection import build_target, parse_connection_string
 from invoicebot.infrastructure.documents.pdf import extract_pdf_text, resolve_unmapped_glyphs
 from invoicebot.infrastructure.documents.router import DocumentRouter
@@ -160,47 +158,6 @@ class TestProviders:
         with pytest.raises(ExtractionError) as error:
             bad.extract(text="x", file_name="a.pdf")
         assert error.value.kind == "invalid_output" and error.value.retryable
-
-    def test_anthropic_request_shape_and_refusal(self):
-        calls = []
-        parsed = Extraction.model_validate(
-            {**empty_extraction(), "is_invoice": True, "total": "5.00"}
-        )
-
-        def parse(**kwargs):
-            calls.append(kwargs)
-            return SimpleNamespace(
-                content=[SimpleNamespace(type="text", text="{}")],
-                usage=SimpleNamespace(input_tokens=10, output_tokens=20),
-                stop_reason=kwargs.get("_stop", "end_turn"),
-                parsed_output=parsed,
-                model="claude-opus-5-5",
-            )
-
-        client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(parse=parse)))
-        provider = AnthropicProvider(model="claude-opus-5-5", effort="medium", client=client)
-        result = provider.extract(text="FACTURA", file_name="f.pdf")
-        assert result.data["total"] == "5.00" and result.usage.output_tokens == 20
-        sent = calls[0]
-        assert sent["fallbacks"] == "default" and sent["betas"] == [
-            "server-side-fallback-2026-07-01"
-        ]
-        assert sent["output_format"] is Extraction and sent["output_config"] == {"effort": "medium"}
-
-        def refuse(**kwargs):
-            return SimpleNamespace(
-                content=[],
-                usage=None,
-                stop_reason="refusal",
-                stop_details=SimpleNamespace(category="cyber"),
-                parsed_output=None,
-                model="m",
-            )
-
-        client.beta.messages.parse = refuse
-        with pytest.raises(ExtractionError) as error:
-            provider.extract(text="x", file_name="f.pdf")
-        assert error.value.kind == "refused" and not error.value.retryable
 
 
 def extract_pdf_text_from_bytes(data: bytes) -> str:

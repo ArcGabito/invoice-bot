@@ -126,7 +126,7 @@ jobs:
           docker run --rm invoicebot:ci --version
           docker run --rm --entrypoint sh invoicebot:ci -c "odbcinst -q -d | grep -q 'ODBC Driver 18' && tesseract --list-langs | grep -q spa"
           docker run --rm --entrypoint /usr/local/bin/python invoicebot:ci -c 'from importlib.util import find_spec; assert not any(map(find_spec, ("pip", "ensurepip")))'
-          docker run --rm --entrypoint python invoicebot:ci -c 'import invoicebot.api.app, pyodbc, redis, sqlalchemy, urllib3'
+          docker run --rm --entrypoint python invoicebot:ci -c 'import invoicebot.api.app, pyodbc, redis, sqlalchemy, urllib3, azure.identity, importlib.util; assert importlib.util.find_spec("anthropic") is None'
       - name: docker-compose.yml es válido
         run: |
           touch .env

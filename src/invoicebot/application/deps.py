@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from invoicebot.config import Config
 
 if TYPE_CHECKING:
-    from invoicebot.application.ports import AiProvider, DocumentExtractor, VisionExtractor
+    from invoicebot.application.ports import AiProvider, DocumentExtractor
     from invoicebot.infrastructure.db.invoice_repository import InvoiceRepository
 
 
@@ -19,7 +19,6 @@ class Deps:
     repository: InvoiceRepository
     document_router: DocumentExtractor
     ai_provider: AiProvider
-    vision_extractor: VisionExtractor | None
     #: Fecha local AAAA-MM-DD, para que la validación sea reproducible.
     today: str
     logger: logging.Logger = field(default_factory=lambda: logging.getLogger("invoicebot"))

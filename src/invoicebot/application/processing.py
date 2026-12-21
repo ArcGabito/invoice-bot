@@ -128,18 +128,8 @@ Progress = Callable[[int, int, str, ProcessResult], None]
 Dispatch = Callable[[dict[str, Any]], None]
 
 
-def _ocr_issues(
-    extraction: TextExtraction, use_vision: bool, min_confidence: int
-) -> list[NewIssue]:
+def _ocr_issues(extraction: TextExtraction, min_confidence: int) -> list[NewIssue]:
     """Constancia de que los datos salieron de una imagen (y aviso si la confianza es baja)."""
-    if use_vision:
-        return [
-            NewIssue(
-                "OCR_SOURCE",
-                Severity.INFO,
-                "Datos leídos de la imagen con visión (Claude), sin texto nativo",
-            )
-        ]
     if extraction.method != "ocr" or extraction.ocr is None:
         return []
     engine, confidence = extraction.ocr.engine, extraction.ocr.confidence
@@ -250,16 +240,13 @@ def process_document(deps: Deps, *, document: dict[str, Any], file_path: str) ->
     except Exception as error:
         return fail("text_extraction", error_message(error))
 
-    # Sin texto legible: con visión de Claude el documento se envía tal cual.
-    vision = deps.vision_extractor if extraction.needs_ocr else None
-    use_vision = vision is not None
     repo.update_document(
         doc_id,
-        text_method="ocr" if use_vision else extraction.method,
+        text_method=extraction.method,
         text_chars=extraction.chars,
         page_count=extraction.page_count,
     )
-    if extraction.needs_ocr and not use_vision:
+    if extraction.needs_ocr:
         repo.update_document(
             doc_id,
             status=DocumentStatus.NEEDS_OCR,
@@ -271,28 +258,7 @@ def process_document(deps: Deps, *, document: dict[str, Any], file_path: str) ->
         return ProcessResult("needs_ocr")
 
     data: dict[str, Any]
-    if vision is not None:
-        out = _extract_with_ai(
-            deps,
-            document=document,
-            attempt=attempt,
-            run={
-                "provider": f"{vision.name}-vision",
-                "model": vision.model,
-                "prompt_version": PROMPT_VERSION,
-                "text_method": "ocr",
-            },
-            call=lambda: vision.extract_from_file(
-                file_path=file_path,
-                mime_type=document["mime_type"],
-                file_name=document["file_name"],
-            ),
-        )
-        if out[0] is None:
-            return fail(*out[1])
-        data, run_id = out
-        data_source = DataSource.AI
-    elif extraction.structured is not None:
+    if extraction.structured is not None:
         structured = extraction.structured
         if structured.kind == "cdr":
             return skip(
@@ -355,7 +321,7 @@ def process_document(deps: Deps, *, document: dict[str, Any], file_path: str) ->
         today=deps.today,
         exchange_rate=exchange_rate,
     )
-    issues.extend(_ocr_issues(extraction, use_vision, deps.config.ocr.min_confidence))
+    issues.extend(_ocr_issues(extraction, deps.config.ocr.min_confidence))
     if data_source == DataSource.AI and not data.get("is_invoice"):
         issues.append(
             NewIssue(
@@ -560,7 +526,7 @@ def scan_invoices(
     started = time.monotonic()
     repo = deps.repository
     summary = ScanSummary()
-    ocr_available = bool(deps.document_router.can_ocr or deps.vision_extractor)
+    ocr_available = bool(deps.document_router.can_ocr)
     discovery = discover_files(root, recursive=recursive)
     summary.found = len(discovery.supported)
     summary.unsupported = discovery.unsupported

@@ -211,3 +211,64 @@ def test_password_reset(config, clean_db):
         assert result.status_code == 200 and result.headers["cache-control"] == "no-store"
         assert other.get("/api/v1/auth/me").status_code == 401
         login(other, "lector", result.json()["password"])
+
+
+def test_manage_ai_across_replicas(config, clean_db, monkeypatch):
+    from sqlalchemy import text
+
+    ctx = AppContext(config)
+    worker = AppContext(config)
+    add_user(ctx.users, "admin", password=PASSWORD)
+    add_user(ctx.users, "auditor", role="auditor", password=PASSWORD)
+    secret = "key-only-for-test"
+    endpoint = "https://demo.openai.azure.com"
+    body = {
+        "provider": "azure",
+        "endpoint": endpoint,
+        "model": "deployment",
+        "auth": "api_key",
+        "api_key": secret,
+        "revision": 0,
+    }
+    path = "/api/v1/admin/ai"
+    probe = "/api/v1/admin/check-ai"
+    assert worker.worker_deps.ai_provider.name == "mock"
+    with TestClient(create_app(ctx), base_url=URL) as client:
+        headers = login(client, "auditor")
+        assert client.put(path, json=body, headers=headers).status_code == 403
+        headers = login(client, "admin")
+        assert client.put(path, json=body).status_code == 403
+        invalid = client.put(path, json=body | {"model": ""}, headers=headers)
+        assert invalid.status_code == 422 and secret not in invalid.text
+        assert (
+            client.put(
+                path, json=body | {"endpoint": "http://internal"}, headers=headers
+            ).status_code
+            == 400
+        )
+        monkeypatch.setattr(
+            "invoicebot.infrastructure.ai.chat_provider.ChatProvider.ping", lambda self: self.model
+        )
+        assert client.post(probe, json=body, headers=headers).status_code == 200
+        assert worker.ai_provider.name == "mock"
+        assert client.put(path, json=body, headers=headers).status_code == 200
+        res = client.get("/api/v1/admin/services")
+        assert secret not in res.text and res.json()["ai"]["has_key"]
+        assert worker.worker_deps.ai_provider.name == "azure"
+        assert worker.ai_settings.api_key == secret
+        with clean_db.begin() as conn:
+            stored = conn.execute(text("SELECT encrypted_key FROM ai_settings")).scalar_one()
+            assert stored and secret not in stored
+        assert client.put(path, json=body, headers=headers).status_code == 409
+        body.update(revision=1, api_key=None, model="other")
+        changed = body | {"endpoint": "https://different.openai.azure.com"}
+        assert client.put(path, json=changed, headers=headers).status_code == 400
+        assert client.post(probe, json=changed, headers=headers).status_code == 400
+        assert client.put(path, json=body, headers=headers).status_code == 200
+        assert worker.ai_settings.api_key == secret and worker.ai_settings.model == "other"
+        body.update(revision=2, provider="ollama", endpoint="http://ollama:11434", auth="none")
+        assert client.put(path, json=body, headers=headers).status_code == 200
+        assert worker.worker_deps.ai_provider.name == "ollama" and not worker.ai_settings.api_key
+        with clean_db.begin() as conn:
+            assert conn.execute(text("SELECT encrypted_key FROM ai_settings")).scalar_one() is None
+    worker.close()

@@ -35,12 +35,6 @@ class AiProvider(Protocol):
     def ping(self) -> str: ...
 
 
-class VisionExtractor(AiProvider, Protocol):
-    def extract_from_file(
-        self, *, file_path: str, mime_type: str, file_name: str
-    ) -> AiExtractionResult: ...
-
-
 @dataclass
 class OcrResult:
     text: str

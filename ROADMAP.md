@@ -6,7 +6,7 @@
 
 ## Punto de partida histórico (v1.0.0)
 
-**Ya funciona**: lectura de XML UBL sin IA, PDF/OCR/IA (Claude, Ollama), validación tributaria determinista, duplicados con `sp_getapplock`, verificación en SUNAT, correo (IMAP, Gmail, Microsoft 365), revisión humana web y CLI, exportación a Excel/CSV, API REST con claves, Bicep para Azure y Compose para VPS.
+**Ya funciona**: lectura de XML UBL sin IA, PDF/OCR/IA, validación tributaria determinista, duplicados con `sp_getapplock`, verificación en SUNAT, correo (IMAP, Gmail, Microsoft 365), revisión humana web y CLI, exportación a Excel/CSV, API REST con claves, Bicep para Azure y Compose para VPS.
 
 **Pendientes identificados en la versión inicial**
 
@@ -59,7 +59,7 @@
 | Cola | Actores | Límites |
 | --- | --- | --- |
 | `ingest` | `mail.fetch(mailbox_id)`, `files.discover(source_id)`, `portal.upload(upload_id)` | Uno por buzón a la vez (candado en Redis) |
-| `extract` | `documents.process(document_id)`: XML, PDF, OCR, IA, validación y guardado | Concurrencia por CPU; rate limit de tokens por minuto de Claude |
+| `extract` | `documents.process(document_id)`: XML, PDF, OCR, IA, validación y guardado | Concurrencia por CPU; límite de llamadas por minuto a la IA |
 | `sunat` | `sunat.verify(invoice_id)`, `sunat.ruc_status(ruc)`, `fx.fetch(date)`, `sire.sync(company, period)` | Ventana deslizante en Redis para no saturar SUNAT; caché de estado de RUC (24 h) y tipo de cambio |
 | `default` | `exports.monthly(company, month)`, `approvals.remind()`, `db.backup()`, `webhooks.deliver(event_id)`, `outbox.relay()` | — |
 
@@ -165,6 +165,8 @@ Cada actor es **idempotente**: recibe un identificador, no el documento, y vuelv
 - [x] Crear el primer administrador por HTTPS con un secreto de instalación y exclusión transaccional entre réplicas.
 - [x] Administrar horarios, pausar tareas y restablecer contraseñas locales desde el panel.
 - [x] Ofrecer Ollama como servicio privado opcional en Compose.
+- [x] Configurar Ollama, Azure AI Foundry y servicios compatibles con Chat Completions desde el panel, con claves cifradas y pruebas de conexión.
+- [ ] Validar una extracción y los permisos de identidad administrada contra un recurso real de Foundry.
 - [x] Incorporar [Helm](docs/despliegue-kubernetes.md) y validar las plantillas junto con Compose y Bicep.
 - [ ] Validar en infraestructura real el escalado, las copias, la recuperación y la actualización de cada destino cloud.
 

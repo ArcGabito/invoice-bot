@@ -379,7 +379,9 @@ def create_app(context: AppContext | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError) -> Response:
-        if request.url.path.startswith("/api/v1/auth/"):
+        if request.url.path.startswith(
+            ("/api/v1/auth/", "/api/v1/admin/ai", "/api/v1/admin/check-ai")
+        ):
             return ApiResponse({"detail": "Datos de acceso no válidos"}, status_code=422)
         return ApiResponse(
             {"detail": "Datos no válidos", "errors": error.errors()}, status_code=422

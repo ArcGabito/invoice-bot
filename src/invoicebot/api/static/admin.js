@@ -166,10 +166,12 @@ function jobTable(items, recent = false) {
 }
 
 function displayServices(data) {
+  $('edit-ai').onclick = () => aiForm(data);
   $('services').replaceChildren(
     pair('SQL Server','Conectado'),
     pair('Cola · ' + data.queue, data.queue_ok ? 'Disponible' : 'Sin conexión'),
-    pair('Proveedor de IA', data.provider === 'mock' ? 'Simulado' : data.provider + ' · ' + data.model),
+    pair('Proveedor de IA', data.provider === 'mock' ? 'Simulado' : aiLabels[data.provider] + ' · ' + data.model),
+    pair('Configuración de IA', data.ai.revision ? 'Panel · versión ' + data.ai.revision : 'Despliegue'),
     pair('Verificación SUNAT', data.sunat ? 'Activada' : 'Desactivada'),
     pair('Correo', data.mail === 'none' ? 'Desactivado' : data.mail),
     pair('Inicio de sesión OIDC', data.sso ? 'Activado' : 'Desactivado')
@@ -383,6 +385,83 @@ for (const control of document.querySelectorAll('[data-open]')) {
 for (const control of document.querySelectorAll('[data-close]')) {
   control.onclick = () => control.closest('dialog').close();
 }
+const aiLabels = {ollama:'Ollama', azure:'Azure AI Foundry', compatible:'Chat Completions'};
+const aiDialog = $('ai-config');
+const aiControls = aiDialog.querySelector('form').elements;
+function aiBody() {
+  const {provider,endpoint,model,auth,api_key} = aiControls;
+  return {provider:provider.value,endpoint:endpoint.value.trim(),model:model.value.trim(),
+    auth:auth.value,api_key:auth.value === 'api_key' ? api_key.value.trim() || null : null,
+    revision:Number(aiDialog.dataset.revision)};
+}
+function aiForm(data) {
+  const current = data.ai;
+  const {provider, endpoint, model, auth, api_key} = aiControls;
+  aiDialog.dataset.revision = current.revision;
+  provider.value = current.provider === 'mock' ? 'ollama' : current.provider;
+  function updateKey() {
+    const withKey = auth.value === 'api_key';
+    const insecure = location.protocol !== 'https:' &&
+      !['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+    auth.setCustomValidity(withKey && insecure ? 'Abre el panel por HTTPS para gestionar claves.' : '');
+    api_key.disabled = insecure;
+    const keep = current.has_key && provider.value === current.provider &&
+      endpoint.value.trim().replace(/\/+$/, '') === current.endpoint;
+    $('ai-key-field').hidden = !withKey;
+    api_key.required = withKey && !keep;
+    api_key.placeholder = insecure ? 'Abre el panel por HTTPS' :
+      keep ? 'En blanco conserva la clave guardada' : 'Introduce la clave del servicio';
+    if (!withKey) api_key.value = '';
+    $('ai-hint').textContent = provider.value === 'ollama' ?
+      'Usa la URL base del servicio privado. La prueba consulta los modelos instalados.' :
+      'Usa un modelo con salida JSON Schema. La prueba envía una consulta breve que puede generar un cargo.';
+  }
+  function setProvider() {
+    const azure = provider.value === 'azure';
+    const same = provider.value === current.provider;
+    const ollama = provider.value === 'ollama';
+    endpoint.placeholder = azure ? 'https://recurso.services.ai.azure.com/openai/v1' :
+      ollama ? 'http://ollama:11434' : 'https://servidor/v1';
+    endpoint.value = same ? current.endpoint : ollama ? data.ollama_base : '';
+    $('model-label').textContent = azure ? 'Nombre del despliegue' : 'Modelo';
+    model.value = same ? current.model : ollama ? data.ollama_model : '';
+    auth.querySelector('[value=none]').disabled = azure;
+    auth.querySelector('[value=managed_identity]').disabled = !azure;
+    auth.value = same ? current.auth : ollama ? 'none' : 'api_key';
+    api_key.value = '';
+    updateKey();
+  }
+  endpoint.oninput = () => { api_key.value = ''; updateKey(); };
+  auth.onchange = updateKey;
+  provider.onchange = setProvider;
+  aiDialog.oninput = () => {
+    $('probe-result').textContent = '';
+    aiDialog.querySelector('.form-error').textContent = '';
+  };
+  aiDialog.oninput();
+  setProvider();
+  openDialog('ai-config');
+}
+aiDialog.addEventListener('close', () => { aiControls.api_key.value = ''; });
+$('probe-ai').onclick = async () => {
+  if (!aiDialog.querySelector('form').reportValidity()) return;
+  const body = aiBody();
+  const message = aiDialog.querySelector('.form-error');
+  $('probe-ai').disabled = true;
+  message.textContent = '';
+  $('probe-result').textContent = 'Comprobando…';
+  try {
+    await api('admin/check-ai', 'POST', body);
+    if (JSON.stringify(body) === JSON.stringify(aiBody())) $('probe-result').textContent = 'Conexión correcta. Cambios aún sin guardar.';
+  } catch (error) {
+    $('probe-result').textContent = '';
+    message.textContent = error.message;
+  } finally { $('probe-ai').disabled = false; }
+};
+bindForm('ai-config', async () => {
+  await api('admin/ai','PUT',aiBody());
+  return {message:'Configuración guardada para los próximos trabajos'};
+});
 $('check-ai').onclick = () => perform($('check-ai'), async () => {
   await api('admin/check-ai','POST');
   toast('Conexión correcta. El modelo está disponible.');

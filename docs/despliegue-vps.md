@@ -31,8 +31,8 @@ mkdir -p inbox exports && sudo chown -R 10001:0 inbox exports
 Valores mínimos en `.env`:
 
 ```dotenv
-INVOICEBOT_AI_PROVIDER=anthropic
-ANTHROPIC_API_KEY=sk-ant-...
+INVOICEBOT_AI_PROVIDER=ollama
+INVOICEBOT_OLLAMA_URL=http://ollama:11434
 # Redis del propio compose (la URL la arma docker-compose.yml)
 REDIS_PASSWORD=una-clave-larga-y-aleatoria
 # SQL Server en el mismo VPS (perfil sql)
@@ -56,7 +56,7 @@ INVOICEBOT_RUN_EXPORT=xlsx
 
 Para usar la versión del código local antes de publicarla, define `INVOICEBOT_IMAGE=invoicebot:local` en `.env` y ejecuta `docker compose build api`. Todos los procesos usan esa imagen. En un VPS con registro de imágenes, selecciona una etiqueta publicada y verificada.
 
-Para usar Ollama, sustituye la configuración de Anthropic en `.env` por los valores de tu servicio privado. Comprueba que la URL sea accesible desde los contenedores de API y extracción. `127.0.0.1` dentro de cada contenedor corresponde al propio contenedor.
+Para usar un Ollama externo al VPS, indica los valores de tu servicio privado. También puedes elegir [Azure AI Foundry desde el panel](administracion.md#configurar-la-ia). Comprueba que la URL sea accesible desde los contenedores de API y extracción. `127.0.0.1` dentro de cada contenedor corresponde al propio contenedor.
 
 ```dotenv
 INVOICEBOT_AI_PROVIDER=ollama
@@ -76,6 +76,8 @@ docker compose exec ollama ollama pull qwen3.5:4b
 
 ```bash
 docker compose --profile sql up -d --wait sqlserver redis
+# Volumen de copias local. El proceso de SQL Server debe poder escribir en él.
+docker compose --profile sql exec -T -u root sqlserver chown mssql:mssql /var/opt/mssql/backup
 docker compose run --rm migrate db init
 # Retira INVOICEBOT_DB_ADMIN_USER y _PASSWORD del .env tras la inicialización.
 docker compose --profile sql --profile proxy up -d
@@ -133,7 +135,18 @@ docker compose --profile sql --profile proxy up -d
 
 `migrate` hace una copia de seguridad antes de aplicar migraciones (volumen `sqlserver-backups`). Los workers reciben SIGTERM y terminan el trabajo en curso (hasta 2 minutos) antes de reiniciarse.
 
+Si SQL Server rechaza la escritura, revisa el propietario del volumen de copias como en el arranque inicial. Si falla durante `RESTORE VERIFYONLY` por falta de permiso `CREATE DATABASE`, pide a TI una cuenta para migraciones con permisos de verificación. Puedes sustituir el paso `docker compose run --rm migrate` por el siguiente comando con `INVOICEBOT_DB_ADMIN_USER` y `INVOICEBOT_DB_ADMIN_PASSWORD` definidos temporalmente en el entorno de Compose. Retíralos al terminar. Conserva los permisos habituales de la aplicación.
+
+```bash
+docker compose run --rm -T --entrypoint sh migrate -ec '
+  export INVOICEBOT_DB_USER="${INVOICEBOT_DB_ADMIN_USER:?}"
+  export INVOICEBOT_DB_PASSWORD="${INVOICEBOT_DB_ADMIN_PASSWORD:?}"
+  exec invoicebot db migrate'
+```
+
 ## Copias de seguridad
+
+Comprueba la tarea de copia con la cuenta de servicio antes de confiar en ella. Si la política de SQL Server impide verificar las copias con esa cuenta, encarga las copias y su verificación a un proceso administrado por TI.
 
 La tarea `db.backup` hace `BACKUP DATABASE … WITH COPY_ONLY, CHECKSUM` según `INVOICEBOT_SCHEDULE_BACKUP` y conserva `INVOICEBOT_BACKUP_RETENTION`. Llévalas fuera del VPS:
 
