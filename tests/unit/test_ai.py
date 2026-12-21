@@ -84,7 +84,7 @@ def test_managed_identity_and_compatible(monkeypatch):
             assert client_id == "id"
 
         def get_token(self, scope):
-            assert scope == "https://cognitiveservices.azure.com/.default"
+            assert scope == "https://ai.azure.com/.default"
             return SimpleNamespace(token="test")
 
     monkeypatch.setattr(
@@ -168,3 +168,86 @@ def test_private_endpoint():
     )
     with pytest.raises(UserError):
         validate(AISettings("ollama", "http://ollama:11434", "model", "api_key", "test"), config)
+
+
+def test_verify_ai_identity_cli(monkeypatch):
+    from typer.testing import CliRunner
+
+    from invoicebot import cli
+
+    monkeypatch.setenv("INVOICEBOT_AZURE_ENDPOINT", BASE)
+    monkeypatch.setenv("INVOICEBOT_AZURE_MODEL", "deployment")
+    monkeypatch.setenv("AZURE_CLIENT_ID", "drill-client")
+    calls = []
+
+    class Identity:
+        def __init__(self, client_id):
+            assert client_id == "drill-client"
+
+        def get_token(self, scope):
+            assert scope == "https://ai.azure.com/.default"
+            return SimpleNamespace(token="private-token")
+
+    def post(url, **kwargs):
+        assert url == BASE + "/chat/completions"
+        assert kwargs["headers"] == {"Authorization": "Bearer private-token"}
+        assert kwargs["json"]["response_format"]["type"] == "json_schema"
+        assert "F001-00000777" in kwargs["json"]["messages"][1]["content"]
+        calls.append(url)
+        data = empty_extraction() | {
+            "is_invoice": True,
+            "supplier_ruc": "20100047218",
+            "customer_ruc": "20601234565",
+            "number": "777",
+            "series": "F001",
+            "currency": "PEN",
+            "igv": "36.00",
+            "total": "236.00",
+            "supplier_name": "private-response",
+        }
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(data)}}]})
+
+    monkeypatch.setattr(
+        "invoicebot.infrastructure.ai.chat_provider.ManagedIdentityCredential", Identity
+    )
+    monkeypatch.setattr(httpx, "post", post)
+    runner = CliRunner()
+    args = ["--json", "--provider", "azure", "verify-ai", "--require-azure-identity"]
+    monkeypatch.setenv("INVOICEBOT_AZURE_API_KEY", "private-key")
+    refused = runner.invoke(cli.app, args)
+    assert refused.exit_code == 2 and "private-key" not in refused.output and not calls
+    monkeypatch.setenv("INVOICEBOT_AZURE_API_KEY", "")
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)
+    assert len(calls) == 1 and len(report["fields"]) == 8 and report["auth"] == "managed_identity"
+    assert "private-" not in result.output
+
+
+def test_verify_ai_wrong_values_and_failure(monkeypatch):
+    from invoicebot.application.verify_ai import verify_extraction
+    from invoicebot.infrastructure.ai.mock_provider import MockProvider
+
+    config = load_config({})
+    active = defaults(config)
+    with pytest.raises(UserError):
+        verify_extraction(config, active, require_azure_identity=True)
+    with pytest.raises(UserError):
+        verify_extraction(config, AISettings("mock", "", "test", "none"))
+
+    def extract(self, **kwargs):
+        result = MockProvider().extract(**kwargs)
+        result.data["igv"] = "37.00"
+        return result
+
+    monkeypatch.setattr(OllamaProvider, "extract", extract)
+    with pytest.raises(ExtractionError, match="IGV"):
+        verify_extraction(config, active)
+
+    def invalid(self, **kwargs):
+        raise ExtractionError("secret", kind="provider_auth", raw_response="secret")
+
+    monkeypatch.setattr(OllamaProvider, "extract", invalid)
+    with pytest.raises(ExtractionError, match="permisos") as exc:
+        verify_extraction(config, active)
+    assert "secret" not in str(exc.value) and exc.value.raw_response is None

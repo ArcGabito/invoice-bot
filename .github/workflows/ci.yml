@@ -24,8 +24,8 @@ jobs:
       - name: uv.lock al día con pyproject.toml
         run: uv lock --check
       - run: uv sync --locked
-      - run: uv run ruff check src tests
-      - run: uv run ruff format --check src tests
+      - run: uv run ruff check src tests deploy/vps
+      - run: uv run ruff format --check src tests deploy/vps
       - run: uv run mypy
 
   # Pruebas completas contra un SQL Server real (contenedor de servicio).

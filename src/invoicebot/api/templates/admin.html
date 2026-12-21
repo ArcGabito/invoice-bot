@@ -39,52 +39,68 @@
         <article class="metric {{ id }}"><span>{{ icon(glyph) }}</span><div>{{ label }}<strong id="{{ id }}">—</strong></div></article>
         {% endfor %}
       </div>
-      <article class="activity">
+      <article class="activity block">
         <h2>Actividad diaria</h2>
-        <div class="legend"><span class="blue">Recibidos</span><span class="teal">Sin intervención</span></div>
+        <div class="legend"><span class="blue">Recibidos</span><span class="teal">Automáticos</span></div>
         <div id="chart"></div>
+        <div id="no-activity" hidden>
+          <strong>Sin comprobantes en este periodo</strong>
+          <p>Elige otro mes o empresa, o sube un XML o PDF para comenzar.</p>
+          <button data-open="upload">{{ icon('upload') }}Subir comprobantes</button>
+        </div>
         <div id="chart-detail">Selecciona un día para ver los totales.</div>
       </article>
-      <article class="latest">
+      <article class="latest block">
         <div class="row"><h2>Trabajos recientes</h2><a href="#trabajos">Ver todos {{ icon('right') }}</a></div>
-        <p>Últimos cinco trabajos de toda la instalación.</p>
+        <p>Últimas cinco tareas del sistema, de todas las empresas.</p>
         <div id="recent" class="scroll"></div>
       </article>
-      <div class="insights">
-        <article>
-          <h2>Estado de revisión</h2>
+      <article class="status block">
+        <div class="row"><h2>Estado de revisión</h2><a href="/">Abrir bandeja {{ icon('right') }}</a></div>
+        <div class="distribution">
           <div class="ring">
             <svg viewBox="0 0 120 120" id="ring" aria-hidden="true"></svg>
             <div><strong id="total">—</strong>Comprobantes</div>
           </div>
           <div id="breakdown"></div>
-        </article>
-        <article><h2>Rendimiento</h2><div id="performance"></div></article>
-      </div>
+        </div>
+      </article>
+      <article class="performance block"><h2>Rendimiento</h2><div id="performance"></div></article>
     </section>
     <section id="trabajos" hidden>
-      <article><div class="row"><h2>Historial de la instalación</h2><select id="job-filter" aria-label="Estado del trabajo"><option value="">Todos los estados</option></select></div>
+      <article><div class="row"><h2>Historial de trabajos</h2><select id="job-filter" aria-label="Estado del trabajo"><option value="">Todos los estados</option></select></div>
         <div class="scroll" id="jobs"></div>
         <div class="pager"><button id="prev">Anterior</button><span id="page"></span><button id="next">Siguiente</button></div>
       </article>
-      <article><h2>Programaciones</h2><p>Horarios y próximas ejecuciones en {{ timezone }}. Los cambios se aplican a todas las empresas.</p><div id="schedules" data-timezone="{{ timezone }}" class="scroll"></div></article>
+      <article><h2>Tareas programadas</h2><p>Horarios y próximas ejecuciones en {{ timezone }}. Los cambios se aplican a todas las empresas.</p><div id="schedules" data-timezone="{{ timezone }}" class="scroll"></div></article>
     </section>
     <section id="empresas" hidden>
       <article><div class="row"><h2>Empresas receptoras</h2><button class="primary" data-open="new-company">{{ icon('plus') }}Nueva empresa</button></div>
+        <p>InvoiceBot asigna cada comprobante a la empresa que figura como cliente en el documento.</p>
+        <div class="directory"><input type="search" id="find-company" placeholder="Buscar por razón social o RUC" aria-label="Buscar empresa"><span role="status" id="company-count"></span></div>
         <div class="scroll" id="companies"></div></article>
     </section>
     <section id="usuarios" hidden>
       <article><div class="row"><h2>Acceso al sistema</h2><button class="primary" id="new-user">{{ icon('plus') }}Nuevo usuario</button></div>
+        <p>El rol define las acciones permitidas. El acceso por empresa limita los comprobantes que puede ver cada persona.</p>
+        <div class="directory"><input type="search" id="find-user" placeholder="Buscar por nombre, usuario o rol" aria-label="Buscar usuario"><span role="status" id="user-count"></span></div>
         <div class="scroll" id="users"></div></article>
     </section>
     <section id="servicios" hidden>
-      <div class="grid">
-        <article><h2>Estado de los servicios</h2><div id="services"></div>
-          <div class="ai-buttons"><button class="primary" id="edit-ai">Configurar IA</button>
-          <button id="check-ai">Comprobar conexión de IA</button></div>
-        </article>
-        <article><h2>Colas de trabajo</h2><div id="counts"></div><p>Incluye los trabajos activos y los finalizados en las últimas 24 horas.</p></article>
-      </div>
+      <article class="block ai-service">
+        <div class="row"><h2>Extracción con IA</h2><button class="primary" id="edit-ai">{{ icon('gear') }}Configurar IA</button></div>
+        <div id="active-ai"></div>
+        <div class="diagnostics">
+          <div><h3>Conexión</h3><p>Comprueba si el modelo está disponible.</p><button id="check-ai">Comprobar conexión de IA</button></div>
+          <div><h3>Prueba con factura ficticia</h3><p>Verifica ocho campos sin guardar la factura.</p><button id="verify-ai" disabled>Validar extracción</button></div>
+        </div>
+        <p id="verify-result" role="status"></p>
+      </article>
+      <article class="block"><h2>Conexiones e integraciones</h2><div id="services"></div></article>
+      <article class="block workload">
+        <div class="row"><h2>Colas de trabajo</h2><a href="#trabajos">Ver trabajos {{ icon('right') }}</a></div>
+        <div id="counts"></div><p>Trabajos activos y finalizados en las últimas 24 horas.</p>
+      </article>
     </section>
     <footer><span id="updated" role="status"></span><span>InvoiceBot v{{ version }}</span></footer>
   </div>

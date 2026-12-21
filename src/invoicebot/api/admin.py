@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from invoicebot.api.security import Principal, principal_dependency
 from invoicebot.application import insights, scheduler
 from invoicebot.application.users import add_user, reset_password
+from invoicebot.application.verify_ai import verify_extraction
 from invoicebot.context import AppContext
 from invoicebot.domain import access
 from invoicebot.domain.cron import CronError, parse_cron
@@ -251,3 +252,24 @@ def check_ai(request: Request, _: Admin, body: AISettingsBody | None = None) -> 
             503, "No se pudo verificar el proveedor y modelo configurados"
         ) from error
     return {"ok": True}
+
+
+@router.post("/check-ai/extraction")
+def check_extraction(
+    request: Request, principal: Admin, revision: Annotated[int, Query(ge=0)]
+) -> dict[str, Any]:
+    ctx: AppContext = request.app.state.context
+    settings = ctx.ai_settings
+    if settings.revision != revision:
+        raise LockedError("La configuración cambió. Actualiza el panel antes de probar.")
+    ctx.logger.info(
+        "Prueba de extracción solicitada por %s (%s)", principal.signature, settings.provider
+    )
+    try:
+        return verify_extraction(ctx.config, settings)
+    except ExtractionError as error:
+        raise HTTPException(502, error.message) from error
+    except UserError:
+        raise
+    except Exception as error:
+        raise HTTPException(503, "No se pudo verificar la extracción de prueba") from error

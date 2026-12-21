@@ -60,6 +60,41 @@ Son fallos de infraestructura (por ejemplo, SQL Server caído al reclamar el tra
 
 **Prueba de restauración (trimestral)**: restaura la última copia en una base nueva (`invoicebot_restore_test`), apunta un contenedor a ella con `INVOICEBOT_DB_NAME` y ejecuta `invoicebot doctor` e `invoicebot status`. Anota el tiempo real: ese es tu RTO.
 
+## Ensayo local con Docker
+
+Ejecuta el [ensayo](../deploy/vps/drill.py) desde la raíz del repositorio con Docker local, Compose 2.24.4 o posterior (para `!override`) y `uv` con las dependencias de desarrollo. Usa SQL Server Developer para pruebas. Identifica con `PREVIOUS_IMAGE` una imagen local de confianza que corresponda a la instalación de partida y que admita la API de trabajos, la carga de documentos y `db init`. Para ensayar la migración 012, elige una imagen con esquema 011.
+
+```bash
+docker image inspect "${PREVIOUS_IMAGE:?Define la imagen anterior}" --format '{{.Id}}'
+docker pull redis:8
+docker pull mcr.microsoft.com/mssql/server:2022-latest
+docker build -t invoicebot:candidate .
+uv run --locked python -m deploy.vps.drill --previous "$PREVIOUS_IMAGE" --candidate invoicebot:candidate
+```
+
+El script imprime los identificadores de las dos imágenes. Crea un proyecto Compose temporal, genera credenciales y publica la API en un puerto libre de `127.0.0.1`. Usa volúmenes propios y un proveedor de IA simulado. Al terminar elimina los contenedores y volúmenes de ese proyecto. Un código de salida distinto de cero indica que el ensayo falló.
+
+1. Carga un XML y un PDF independientes con la imagen anterior. Repite la solicitud con la misma clave de idempotencia y comprueba los originales.
+2. Detiene la aplicación, ejecuta la migración y exige una copia previa si se aplican cambios. Repite la migración y verifica que no haya cambios adicionales.
+3. Envía 32 comprobantes y comprueba que dos réplicas de entrada y dos de extracción completan trabajos. Comprueba cantidades, importes y contenido binario de los archivos.
+4. Con la aplicación detenida, crea una copia SQL y archiva `/data`. Desconecta la base original del ensayo. Restaura la copia en otra base del mismo servidor, ejecuta `DBCC CHECKDB` y recupera los archivos en otro volumen. Arranca con una réplica por cola, verifica los 34 originales y procesa dos documentos nuevos.
+
+El tiempo mostrado va desde el inicio de la restauración hasta la verificación de los originales. Excluye la creación y el traslado de copias. El ensayo utiliza permisos administrativos temporales para la copia SQL. Los permisos del trabajo programado, la recuperación desde otro host, el escalado automático y la continuidad de tráfico requieren pruebas independientes.
+
+**Resultado local del 20 de diciembre de 2026.** Al pasar de la imagen `c49ddc593333` a `99db7a798f46` se aplicó `012_ai_settings` una sola vez. Las cuatro réplicas procesaron trabajo. Con la base de origen fuera de línea, la restauración y comprobación de 34 originales tardó 22,6 s. La instalación recuperada procesó dos comprobantes adicionales.
+
+## Validación por destino
+
+Repite las comprobaciones en un entorno aislado de cada plataforma con la configuración de operación prevista. Usa comprobantes sintéticos y mantén desactivados el buzón y los webhooks de producción.
+
+| Destino | Escalado y actualización | Recuperación en recursos separados |
+| --- | --- | --- |
+| [VPS](despliegue-vps.md) | Aumenta las réplicas con Compose bajo carga y revisa los identificadores de worker en los trabajos. Aplica la migración y cambia la imagen. | Recupera la copia programada externa, los volúmenes y las carpetas montadas en otro host. |
+| [Container Apps](despliegue-azure.md) | Observa las réplicas al crecer y vaciarse la cola. Revisa la ejecución del Job de migración, la revisión activa y la disponibilidad durante el cambio. | Restaura Azure SQL a un punto en el tiempo y recupera Azure Files en un recurso compartido independiente. |
+| [Kubernetes](despliegue-kubernetes.md) | Comprueba el reparto de trabajos al escalar los Deployments, la migración de Helm y el estado de los pods durante la actualización. | Restaura SQL y el volumen compartido en una instalación de prueba con sus propios secretos y Redis. |
+
+Registra por destino la fecha, las imágenes y esquemas antes y después, las réplicas activas, los errores de `/readyz` y el último comprobante recuperado. Compara hashes e importes con los originales y procesa una nueva carga. Mide la pérdida de datos y el tiempo total de recuperación frente a los objetivos de la tabla. Guarda las evidencias sin secretos.
+
 ## Despliegues sin cortes
 
 - **Container Apps**: cada despliegue crea una revisión nueva. Con `INVOICEBOT_AUTO_MIGRATE=false`, la nueva no queda lista hasta que el Job `migrate` aplica el esquema, y la anterior sigue atendiendo. Para blue/green explícito, usa el modo de varias revisiones con división de tráfico.

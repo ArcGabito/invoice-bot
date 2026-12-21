@@ -49,6 +49,27 @@ Espera a que el Job termine con estado `Succeeded`. La salida `adminUrl` abre el
 
 Usa el nombre del despliegue en `aiModel` y la URL HTTPS de tu recurso en `aiEndpoint`. Si dejas `aiApiKey` vacío, concede a la identidad administrada de InvoiceBot acceso de inferencia al recurso. El despliegue del bot no crea el modelo ni asigna permisos en Foundry. Como alternativa, usa una API key desde [Servicios → Configurar IA](administracion.md#configurar-la-ia). Para el cifrado de las claves guardadas en SQL puedes inyectar `aiSettingsKey` desde tu gestor de secretos.
 
+### Verificar la identidad administrada
+
+1. En un entorno de pruebas, elige un despliegue de Azure OpenAI que admita [salidas estructuradas en Chat Completions v1](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/structured-outputs). InvoiceBot solicita el ámbito `https://ai.azure.com/.default`.
+2. Comprueba que la identidad de la API y del extractor (por defecto, `invoicebot-id`) tenga acceso al recurso del modelo. Para Azure OpenAI, consulta el rol [Cognitive Services OpenAI User](https://learn.microsoft.com/en-us/azure/foundry-classic/openai/how-to/managed-identity). Confirma que `AZURE_CLIENT_ID` corresponde a esa identidad y que ambas aplicaciones tienen conectividad al endpoint.
+3. En **Servicios → Configurar IA**, selecciona Azure AI Foundry, el endpoint, el nombre del despliegue y la identidad administrada. Guarda los cambios. Cada prueba de inferencia puede generar un cargo.
+4. Abre una [consola de la réplica](https://learn.microsoft.com/en-gb/azure/container-apps/container-console) con los nombres reales del grupo y la aplicación.
+
+```bash
+az containerapp exec --resource-group rg-invoicebot --name invoicebot-api --command /bin/sh
+```
+
+Dentro del contenedor ejecuta la comprobación sin `--provider` para utilizar la misma configuración que el panel.
+
+```bash
+invoicebot --json verify-ai --require-azure-identity
+```
+
+Exige código de salida cero, `ok=true`, `provider=azure`, `auth=managed_identity`, el despliegue previsto en `model` y ocho entradas en `fields`. El comando rechaza una API key antes de enviar la muestra. Para probar exclusivamente las variables de entorno, usa `invoicebot --json --provider azure verify-ai --require-azure-identity`. Esa variante omite la configuración de SQL.
+
+Finalmente, sube un PDF sintético sin XML, comprueba en **Trabajos** que el extractor lo procesó y revisa los datos de la factura. Registra la revisión, la fecha y la duración junto a la [evidencia operativa](operacion.md#validación-por-destino). Omite credenciales, tokens y documentos de clientes.
+
 ## Ollama desde Azure
 
 Para un servidor de inferencia privado, configura conectividad y DNS entre el entorno de Container Apps y el servidor. En un entorno nuevo puedes indicar la subred de infraestructura preparada para Container Apps. La plantilla no crea la VPN, el servidor de IA ni los registros DNS.

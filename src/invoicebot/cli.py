@@ -1279,6 +1279,33 @@ def apikey_revoke(
 # --- Diagnóstico ---------------------------------------------------------------------
 
 
+@app.command("verify-ai")
+def verify_ai(
+    require_azure_identity: Annotated[
+        bool,
+        typer.Option("--require-azure-identity", help="Exige Foundry con identidad administrada"),
+    ] = False,
+) -> None:
+    """Extrae una factura ficticia y valida ocho campos. Puede generar un cargo."""
+
+    def command(ctx: AppContext, out: Out) -> int:
+        from invoicebot.application.verify_ai import verify_extraction
+
+        if not ctx.config.ai_override:
+            ctx.ensure_schema(migrate=False)
+        report = verify_extraction(
+            ctx.config, ctx.ai_settings, require_azure_identity=require_azure_identity
+        )
+        out.line(
+            f"Extracción correcta · {report['provider']} · {report['model']} · {report['auth']} "
+            f"· {len(report['fields'])} campos · {report['elapsed_ms']} ms"
+        )
+        out.data(report)
+        return ExitCode.OK
+
+    _run(command)
+
+
 @app.command()
 def doctor() -> None:
     """Comprueba Python, SQL Server, lectura de PDF, OCR, IA, SUNAT y correo."""
