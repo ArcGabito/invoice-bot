@@ -22,6 +22,7 @@
   </header>
   <main class="layout">
     <section class="queue" aria-label="Comprobantes">
+      <h1>Revisión de comprobantes</h1>
       <nav class="tabs" id="tabs" aria-label="Estado de revisión">
         <button data-view="pending" class="active" aria-pressed="true">Por revisar <span data-count="pending"></span></button>
         <button data-view="approved" aria-pressed="false">Aprobadas <span data-count="approved"></span></button>
@@ -34,6 +35,7 @@
         </table>
         <p id="queue-notes" class="muted" role="status"></p>
       </div>
+      <div id="audit" hidden></div>
       <details id="documents-box" hidden>
         <summary>Documentos sin factura</summary>
         <ul id="documents-list"></ul>
@@ -44,7 +46,7 @@
       <div id="preview"></div>
     </section>
     <section class="detail" id="detail" aria-label="Detalle del comprobante">
-      <p class="muted">Elige una factura de la lista.</p>
+      <p class="muted">Selecciona un comprobante para ver sus datos.</p>
     </section>
   </main>
   <div id="toast" class="toast" role="status" hidden></div>

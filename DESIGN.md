@@ -1,6 +1,6 @@
 # InvoiceBot · Guía visual del panel web
 
-La bandeja de revisión es la vista de referencia. El usuario puede recorrer comprobantes, comparar importes y consultar el detalle sin perder su posición en la lista. La administración utiliza la misma navegación y reserva la columna derecha para el estado del periodo y el rendimiento.
+La bandeja de revisión es la vista de referencia. El usuario puede recorrer comprobantes, comparar importes y consultar el detalle sin perder su posición en la lista. La administración utiliza la misma navegación y combina indicadores de actividad, estado y rendimiento en una cuadrícula que se reorganiza según el ancho disponible.
 
 ## Lectura de la referencia
 
@@ -48,11 +48,11 @@ La referencia combina una sans serif de trazo uniforme con cifras monoespaciadas
 
 | Componente | Implementación |
 | --- | --- |
-| Navegación | Barra de 62 px con iconos SVG de 18 px y trazo de 1,65. La vista activa se identifica con un círculo de 36 px y `aria-current`. El usuario y la salida quedan al pie. |
+| Navegación | Barra de 90 px con etiquetas visibles, iconos SVG de 18 px y trazo de 1,65. La vista activa se identifica con fondo gris, icono lavanda y `aria-current`. El usuario y la salida quedan al pie. |
 | Cabecera | Altura mínima de 56 px. Búsqueda a la izquierda y acciones de la vista a la derecha. |
-| Área central | Márgenes de `clamp(18px, 2vw, 32px)`. Separación de 24 px entre bloques. Líneas de 1 px delimitan la información. |
+| Área central | Márgenes de `clamp(18px, 2vw, 32px)`. Separación de 14 a 18 px entre bloques del resumen. Líneas de 1 px delimitan la información. |
 | Tabla de revisión | Radio exterior de 11 px y filas de 40 px. Proveedor alineado a la izquierda, importes a la derecha y validación con punto y texto. |
-| Detalle | Ancho de `clamp(324px, 31vw, 470px)`. Fecha, proveedor, importe, número de comprobante, adjunto y campos editables en ese orden. |
+| Detalle | Ancho de `clamp(324px, 31vw, 470px)`. Fecha, proveedor, importe, número de comprobante, adjunto y grupos de campos desplegables. Las incidencias y el historial aparecen bajo la lista junto al identificador seleccionado. |
 | Controles | Radio de 7 px, altura mínima de 34 px y separación de 6–10 px. El foco de teclado se distingue con un contorno lavanda. |
 | Formularios de administración | Panel lateral derecho de hasta 440 px con fondo atenuado. La carga usa una zona de borde discontinuo. Las acciones se agrupan al final. |
 
@@ -60,8 +60,8 @@ La referencia combina una sans serif de trazo uniforme con cifras monoespaciadas
 
 - En Administración, `Ctrl K` o `⌘ K` enfoca la búsqueda de secciones. Las flechas recorren los resultados, Intro abre uno y Escape cierra la lista.
 - En Revisión, la búsqueda filtra los datos de la bandeja activa. La fila elegida muestra una marca, un fondo diferenciado y un botón con `aria-pressed`. Abrir el adjunto permite cotejar el documento con los campos y volver a la lista.
-- Por debajo de 990 px, los indicadores laterales del resumen pasan debajo de la actividad. Hasta 960 px, el detalle del comprobante aparece debajo de la tabla.
-- Hasta 760 px, la navegación pasa arriba y muestra etiquetas. Hasta 650 px se distribuye en tres columnas. Los controles principales tienen una altura mínima de 40 px. Las tablas anchas se desplazan dentro de su contenedor.
+- Hasta 960 px, los indicadores del resumen pasan debajo de la actividad y el detalle del comprobante aparece debajo de la tabla. Hasta 650 px, el resumen usa una sola columna. Si no hay actividad, muestra una acción para cargar documentos en lugar de ejes vacíos.
+- Hasta 760 px, la navegación pasa arriba y muestra etiquetas. Hasta 650 px se distribuye en tres columnas. Los controles principales tienen una altura mínima de 40 px. Hasta 900 px, cada fila administrativa se organiza con etiquetas visibles y las acciones al final. Hasta 580 px, la bandeja presenta el proveedor y el importe sobre el número y el estado.
 
 ## Dónde hacer cambios
 
@@ -72,4 +72,14 @@ La referencia combina una sans serif de trazo uniforme con cifras monoespaciadas
 | [`admin.css`](src/invoicebot/api/static/admin.css) | Resumen, gráficos, tablas administrativas y formularios laterales |
 | [`app.css`](src/invoicebot/api/static/app.css) | Bandeja, ficha, vista previa, acceso, alta inicial, aprobaciones y portal |
 
-Para revisar una modificación, prueba el ancho de la referencia (1050 px), un escritorio amplio y un móvil de 390 px. Comprueba el foco con teclado, un nombre de proveedor largo, una búsqueda vacía, un error de formulario y la vista previa de un documento ficticio. Mantén los estilos y las fuentes en el mismo origen para respetar la política de seguridad del panel.
+A partir de 1180 px de ancho, ajusta el gráfico, las filas y el espaciado del resumen a la altura disponible. En Revisión, mantén visibles las acciones al desplegar los campos y permite desplazar los datos dentro de la ficha. En pantallas de menos de 950 px de alto, los grupos de campos empiezan cerrados.
+
+Para revisar una modificación, comprueba estas ventanas en píxeles CSS.
+
+| Formato | Resoluciones |
+| --- | --- |
+| 16:9 | 1280×720, 1366×768, 1600×900, 1920×1080, 2560×1440 |
+| 16:10 | 1280×800, 1440×900, 1680×1050, 1920×1200, 2560×1600 |
+| Otros anchos | 1050 px de referencia y móviles de 390 y 320 px |
+
+Con cinco trabajos recientes, comprueba que el resumen y Servicios caben en las ventanas panorámicas al 100 % de zoom. Redimensiona con una sección desplegada y verifica que puedes acceder a todos los campos y acciones de la ficha. Comprueba el foco con teclado, un nombre de proveedor largo, una búsqueda vacía, un error de formulario y la vista previa de un documento ficticio. Mantén los estilos y las fuentes en el mismo origen para respetar la política de seguridad del panel.

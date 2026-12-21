@@ -17,6 +17,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ### Corregido
 
+- El panel ajusta el resumen a pantallas 16:9 y 16:10. La navegación muestra el nombre de cada sección. La bandeja reúne las incidencias con la selección y mantiene las acciones visibles al editar. En móvil, las tablas administrativas muestran las acciones debajo de los datos.
 - La imagen de ejecución usa Debian 13 y excluye `pip` y `ensurepip` y sus copias de dependencias vulnerables. CI exige que Trivy apruebe la imagen antes de publicarla en GHCR.
 - Compose fija la dirección y el puerto internos de la API aunque el archivo de configuración incluya los valores de desarrollo. Las credenciales administrativas de SQL se excluyen del entorno de la API y los workers.
 - La importación reconoce padrones de dos columnas separados por `|`. Al registrar un proveedor, los indicadores sin marcar se devuelven como `false`.

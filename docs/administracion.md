@@ -17,11 +17,13 @@ El panel se sirve desde la misma aplicación FastAPI y la misma imagen que la ba
 | Resumen | Filtra por mes de recepción en UTC y empresa. Muestra comprobantes recibidos, pendientes, autorizados para pago y pagados. Incluye actividad diaria, estado de revisión, alertas y tiempos medianos. |
 | Revisión | Abre la bandeja de comprobantes con documentos, incidencias y correcciones. Los permisos se aplican en el servidor. |
 | Trabajos | Filtra por estado, cancela trabajos que aún no empezaron y reintenta fallidos o cancelados. Edita los horarios existentes, pausa o reactiva una tarea y consulta su próxima ejecución. |
-| Empresas | Lista de adquirentes y registro de empresas con su condición tributaria. |
-| Usuarios | Alta de cuentas locales, edición de rol y alcance por empresa, activación y desactivación. |
+| Empresas | Busca por razón social o RUC y registra empresas con su condición tributaria. |
+| Usuarios | Busca por nombre, usuario o rol. Crea cuentas locales y edita permisos por empresa. |
 | Servicios | Configuración de proveedor, endpoint, modelo y autenticación de IA, prueba de conexión, validación de extracción y recuento de trabajos activos o terminados en las últimas 24 horas. |
 
 Las cifras de autorización y pago corresponden a los documentos recibidos en el periodo seleccionado. Los trabajos y servicios corresponden a toda la instalación. Si faltan tarifas de IA o mediciones de tiempo, el panel lo indica. La fecha de inicio de un trabajo se presenta en la zona horaria del navegador.
+
+En **Revisión**, selecciona un comprobante para ver sus incidencias e historial bajo la lista. Abre el archivo adjunto para cotejar los datos. Los campos editables se agrupan en datos del comprobante, emisor y cliente, importes e impuestos y detracción. Las secciones con cambios muestran **Editado** hasta que guardes las correcciones.
 
 **Subir archivos** acepta hasta 50 comprobantes por envío. Envía cada XML junto con su PDF para que se vinculen. Con Redis, el trabajo de escaneo puede terminar mientras el extractor sigue procesando documentos. Consulta **Trabajos** y actualiza el resumen al finalizar.
 
@@ -34,7 +36,7 @@ Las cifras de autorización y pago corresponden a los documentos recibidos en el
 
 ## Programaciones
 
-El programador registra las tareas configuradas en su primera ejecución. En **Trabajos → Programaciones → Editar** elige una frecuencia habitual o una expresión cron de cinco campos. El horario se interpreta en `INVOICEBOT_TIMEZONE`. La siguiente ejecución se muestra en esa misma zona. La pausa evita nuevas ejecuciones y conserva el historial y los parámetros de la tarea. Los trabajos ya encolados se gestionan por separado.
+El programador registra las tareas configuradas en su primera ejecución. En **Trabajos → Tareas programadas → Editar** elige una frecuencia habitual o una expresión cron de cinco campos. El horario se interpreta en `INVOICEBOT_TIMEZONE`. La siguiente ejecución se muestra en esa misma zona. La pausa evita nuevas ejecuciones y conserva el historial y los parámetros de la tarea. Los trabajos ya encolados se gestionan por separado.
 
 Al guardar, el horario pasa a ser manual en SQL y tiene prioridad sobre `INVOICEBOT_SCHEDULE_*`, incluso tras reiniciar. El programador debe seguir activo para ejecutarlo. En Azure elige el modo `queue`. El modo `cycle` sigue el horario del Job de Azure.
 
