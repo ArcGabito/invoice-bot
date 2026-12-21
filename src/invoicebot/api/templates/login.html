@@ -4,11 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>InvoiceBot · Ingreso</title>
+  <link rel="stylesheet" href="/static/theme.css">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body class="login">
   <main class="login-card">
-    <h1>InvoiceBot</h1>
+    {% from "_shell.html" import logo %}
+    <h1>{{ logo() }}InvoiceBot</h1>
     <p class="muted">{{ 'Crear el primer administrador' if setup else 'Gestión de comprobantes' }} · v{{ version }}</p>
     <form id="login-form" method="post" autocomplete="on">
       {% if setup %}

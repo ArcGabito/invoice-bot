@@ -5,52 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ user.csrf }}">
   <title>Administración · InvoiceBot</title>
+  <link rel="stylesheet" href="/static/theme.css">
   <link rel="stylesheet" href="/static/admin.css">
   <script src="/static/admin.js" defer></script>
 </head>
-{% macro icon(name) -%}
-<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ name }}"/></svg>
-{%- endmacro %}
-<body data-user="{{ user.user_id }}">
-<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
-  <defs>
-    <path id="i-invoice" d="M5 21V3h14v18l-3.5-2-3.5 2-3.5-2z M9 8h6M9 12h4"/>
-    <path id="i-home" d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/>
-    <path id="i-company" d="M2 21h20M4 21V4h10v17M14 10h6v11M8 8h2M8 12h2M8 16h2"/>
-    <path id="i-users" d="M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M16 4a3.5 3.5 0 0 1 0 7M18 14q4 1 4 7"/>
-    <path id="i-jobs" d="M2 12h5l3-9 4 18 3-9h5"/>
-    <path id="i-gear" d="M3 6h6m4 0h8M3 18h11m4 0h3M3 12h2m4 0h12M13 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M9 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/>
-    <path id="i-upload" d="M12 16V3m-6 6 6-6 6 6M3 15v5h18v-5"/>
-    <path id="i-refresh" d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/>
-    <path id="i-logout" d="M10 3H4v18h6m0-9h11m-5-5 5 5-5 5"/>
-    <path id="i-clock" d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2"/>
-    <path id="i-check" d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6"/>
-    <path id="i-card" d="M3 5h18v14H3z M3 10h18 M6 15h4"/>
-    <path id="i-plus" d="M12 4v16M4 12h16"/>
-    <path id="i-right" d="M5 12h14m-6-6 6 6-6 6"/>
-  </defs>
-</svg>
-<aside>
-  <div class="brand"><span>{{ icon('invoice') }}</span>InvoiceBot</div>
-  <nav aria-label="Administración">
-    <small>Operaciones</small>
-    <a href="#resumen">{{ icon('home') }}Resumen</a>
-    <a href="/">{{ icon('invoice') }}Revisión</a>
-    <a href="#trabajos">{{ icon('jobs') }}Trabajos</a>
-    <small>Administración</small>
-    <a href="#empresas">{{ icon('company') }}Empresas</a>
-    <a href="#usuarios">{{ icon('users') }}Usuarios</a>
-    <a href="#servicios">{{ icon('gear') }}Servicios</a>
-  </nav>
-  <div class="account">
-    <b>{{ user.display_name[0]|upper }}</b>
-    <div><strong>{{ user.display_name }}</strong><span>Administrador</span></div>
-    <button id="logout" title="Cerrar sesión" aria-label="Cerrar sesión">{{ icon('logout') }}</button>
-  </div>
-</aside>
+{% from "_shell.html" import rail, icon %}
+<body class="workspace" data-user="{{ user.user_id }}">
+{{ rail(user) }}
 <main>
-  <header><div><span>Administración</span> / <strong id="crumb">Resumen</strong></div>
-    <button class="primary" data-open="upload">{{ icon('upload') }}Subir archivos</button>
+  <header class="topbar">
+    <div class="finder">
+      {{ icon('search') }}
+      <input id="find" type="search" placeholder="Buscar sección…" aria-label="Buscar sección" aria-controls="results" autocomplete="off">
+      <kbd>Ctrl K</kbd>
+      <div id="results" hidden></div>
+    </div>
+    <span class="identity">{{ user.display_name }}</span>
+    <button class="primary" data-open="upload">{{ icon('plus') }}Subir archivos</button>
   </header>
   <div class="content">
     <div class="heading">
@@ -68,13 +39,18 @@
         <article class="metric {{ id }}"><span>{{ icon(glyph) }}</span><div>{{ label }}<strong id="{{ id }}">—</strong></div></article>
         {% endfor %}
       </div>
-      <div class="grid">
-        <article>
-          <h2>Actividad diaria</h2>
-          <div class="legend"><span class="blue">Recibidos</span><span class="teal">Sin intervención</span></div>
-          <div id="chart"></div>
-          <div id="chart-detail">Selecciona un día para ver los totales.</div>
-        </article>
+      <article class="activity">
+        <h2>Actividad diaria</h2>
+        <div class="legend"><span class="blue">Recibidos</span><span class="teal">Sin intervención</span></div>
+        <div id="chart"></div>
+        <div id="chart-detail">Selecciona un día para ver los totales.</div>
+      </article>
+      <article class="latest">
+        <div class="row"><h2>Trabajos recientes</h2><a href="#trabajos">Ver todos {{ icon('right') }}</a></div>
+        <p>Últimos cinco trabajos de toda la instalación.</p>
+        <div id="recent" class="scroll"></div>
+      </article>
+      <div class="insights">
         <article>
           <h2>Estado de revisión</h2>
           <div class="ring">
@@ -82,12 +58,6 @@
             <div><strong id="total">—</strong>Comprobantes</div>
           </div>
           <div id="breakdown"></div>
-        </article>
-      </div>
-      <div class="grid lower">
-        <article><div class="row"><h2>Trabajos recientes</h2><a href="#trabajos">Ver todos {{ icon('right') }}</a></div>
-          <p>Últimos cinco trabajos de toda la instalación.</p>
-          <div id="recent" class="scroll"></div>
         </article>
         <article><h2>Rendimiento</h2><div id="performance"></div></article>
       </div>
@@ -167,7 +137,7 @@
   <label><input type="checkbox" name="good_taxpayer">Buen contribuyente</label>
 {% endcall %}
 {% call modal("upload","Subir comprobantes","Procesar") %}
-  <label>XML, PDF, PNG o JPEG<input type="file" name="files" required multiple accept=".xml,.pdf,.jpg,.jpeg,.png"></label>
+  <label class="drop">{{ icon('upload') }}Arrastra o selecciona XML, PDF, PNG o JPEG<input type="file" name="files" required multiple accept=".xml,.pdf,.jpg,.jpeg,.png"></label>
   <p>Hasta 50 archivos. La empresa se identifica con el RUC del adquirente.</p>
 {% endcall %}
 {% call modal("access","Nuevo usuario","Guardar") %}
