@@ -177,6 +177,28 @@ function displayServices(data) {
     pair('Inicio de sesión OIDC', data.sso ? 'Activado' : 'Desactivado')
   );
   $('check-ai').disabled = data.provider === 'mock';
+  const verify = $('verify-ai');
+  const result = $('verify-result');
+  verify.disabled = data.provider === 'mock';
+  result.textContent = '';
+  const current = generation;
+  verify.onclick = async () => {
+    if (!confirm('Se enviará una factura ficticia al modelo activo. La consulta puede generar un cargo. ¿Continuar?')) return;
+    verify.disabled = true;
+    result.textContent = 'Validando la extracción de una factura ficticia…';
+    try {
+      const report = await api('admin/check-ai/extraction?revision=' + data.ai.revision, 'POST');
+      const auth = {managed_identity:'Identidad administrada', api_key:'API key', none:'Sin clave'};
+      if (generation === current) result.textContent = [
+        'Extracción correcta', report.model, auth[report.auth], report.fields.length + ' campos verificados',
+        number(report.elapsed_ms / 1000) + ' s'
+      ].join(' · ');
+    } catch (error) {
+      if (generation === current) result.textContent = error.message;
+    } finally {
+      if (generation === current) verify.disabled = false;
+    }
+  };
   $('counts').replaceChildren(...Object.entries(states).map(([state,label]) =>
     pair(label, number(data.jobs.filter(j => j.status === state).reduce((n,j) => n + j.n, 0)))));
 }

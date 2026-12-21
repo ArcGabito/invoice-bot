@@ -166,9 +166,11 @@ Cada actor es **idempotente**: recibe un identificador, no el documento, y vuelv
 - [x] Administrar horarios, pausar tareas y restablecer contraseñas locales desde el panel.
 - [x] Ofrecer Ollama como servicio privado opcional en Compose.
 - [x] Configurar Ollama, Azure AI Foundry y servicios compatibles con Chat Completions desde el panel, con claves cifradas y pruebas de conexión.
-- [ ] Validar una extracción y los permisos de identidad administrada contra un recurso real de Foundry.
+- [x] [Validar la extracción](docs/administracion.md#configurar-la-ia) de ocho campos con una factura ficticia desde el panel y la CLI. Probado con Ollama `qwen3.5:4b`.
+- [ ] Validar una extracción y los [permisos de identidad administrada](docs/despliegue-azure.md#verificar-la-identidad-administrada) contra un recurso real de Foundry.
 - [x] Incorporar [Helm](docs/despliegue-kubernetes.md) y validar las plantillas junto con Compose y Bicep.
-- [ ] Validar en infraestructura real el escalado, las copias, la recuperación y la actualización de cada destino cloud.
+- [x] [Ensayar con Docker local](docs/operacion.md#ensayo-local-con-docker) la migración 011 → 012, dos réplicas por cola y la restauración de SQL y de 34 archivos originales.
+- [ ] [Validar en infraestructura real](docs/operacion.md#validación-por-destino) el escalado, las copias, la recuperación y la actualización de cada destino cloud.
 
 ---
 

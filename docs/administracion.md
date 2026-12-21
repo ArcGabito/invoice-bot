@@ -8,7 +8,7 @@ El panel se sirve desde la misma aplicación FastAPI y la misma imagen que la ba
 2. Abre `https://tu-dominio/admin`. En una base sin usuarios, el asistente `/setup` solicita el código, un usuario y una contraseña de al menos 12 caracteres. El proxy debe transmitir `X-Forwarded-Proto: https` y estar entre los proxies de confianza. La API rechaza el alta inicial por HTTP.
 3. Inicia sesión y retira el código del despliegue. El asistente se deshabilita cuando existe cualquier usuario, incluso inactivo, o cuando falta el código. Para recuperar la única cuenta desactivada usa la consola de mantenimiento y revisa los permisos antes de reactivarla.
 4. En **Empresas** registra el RUC y la razón social de cada adquirente. La asignación utiliza el RUC del cliente de cada comprobante. En **Usuarios** selecciona el rol y las empresas de cada persona.
-5. En **Servicios** comprueba la base de datos, la cola y el proveedor de IA. La comprobación de IA consulta el modelo en Ollama o envía un mensaje breve al despliegue remoto. Para medir la extracción, procesa un PDF sin XML.
+5. En **Servicios** comprueba la base de datos, la cola y el proveedor de IA. La comprobación de IA consulta el modelo en Ollama o envía un mensaje breve al despliegue remoto. Usa **Validar extracción** para probar el modelo activo con una factura ficticia.
 
 ## Qué muestra cada sección
 
@@ -19,7 +19,7 @@ El panel se sirve desde la misma aplicación FastAPI y la misma imagen que la ba
 | Trabajos | Filtra por estado, cancela trabajos que aún no empezaron y reintenta fallidos o cancelados. Edita los horarios existentes, pausa o reactiva una tarea y consulta su próxima ejecución. |
 | Empresas | Lista de adquirentes y registro de empresas con su condición tributaria. |
 | Usuarios | Alta de cuentas locales, edición de rol y alcance por empresa, activación y desactivación. |
-| Servicios | Configuración de proveedor, endpoint, modelo y autenticación de IA, prueba de conexión y recuento de trabajos activos o terminados en las últimas 24 horas. |
+| Servicios | Configuración de proveedor, endpoint, modelo y autenticación de IA, prueba de conexión, validación de extracción y recuento de trabajos activos o terminados en las últimas 24 horas. |
 
 Las cifras de autorización y pago corresponden a los documentos recibidos en el periodo seleccionado. Los trabajos y servicios corresponden a toda la instalación. Si faltan tarifas de IA o mediciones de tiempo, el panel lo indica. La fecha de inicio de un trabajo se presenta en la zona horaria del navegador.
 
@@ -49,8 +49,10 @@ Abre `/admin#servicios` con una sesión de administración global y pulsa **Conf
 | Chat Completions | `https://ia.empresa.pe/v1` | Identificador del modelo | Bearer con HTTPS o sin clave en un servicio de confianza |
 
 1. Indica el proveedor, endpoint y modelo. Para Foundry se admiten también los recursos `*.openai.azure.com`. Usa un [despliegue compatible con Chat Completions v1](https://learn.microsoft.com/en-us/azure/foundry/openai/latest) y salida estructurada `json_schema`. El proveedor compatible utiliza el mismo formato. InvoiceBot valida la respuesta con Pydantic. Tesseract procesa las imágenes en Linux y solo se envía el texto al proveedor.
-2. Pulsa **Probar sin guardar**. Ollama consulta el catálogo de modelos. Los proveedores remotos reciben una consulta breve sin facturas que puede generar un cargo. Para verificar el esquema completo sube un PDF de prueba después de guardar.
+2. Pulsa **Probar sin guardar**. Ollama consulta el catálogo de modelos. Los proveedores remotos reciben una consulta breve sin facturas que puede generar un cargo.
 3. **Guardar cambios** activa el destino para los trabajos siguientes. La configuración del panel prevalece sobre el entorno. Si otro administrador cambió la versión mientras editabas, actualiza la vista antes de guardar.
+4. Pulsa **Validar extracción** y confirma el envío. La API envía al modelo activo el texto fijo de una factura ficticia, lo que puede generar un cargo. Comprueba el esquema y ocho campos (es comprobante, RUC del emisor y del cliente, serie, número, moneda, total e IGV). Muestra el modelo, el método de autenticación y la duración. InvoiceBot no guarda la factura ni la respuesta en la bandeja.
+5. Para incluir la lectura del archivo y las colas, sube un PDF sintético sin XML asociado en el entorno de pruebas y comprueba el resultado en la bandeja.
 
 ### Destinos y claves
 

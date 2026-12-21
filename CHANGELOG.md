@@ -6,6 +6,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 
 ### Añadido
 
+- **Validar extracción** en el panel y `invoicebot verify-ai` en la CLI. La prueba usa una factura ficticia y admite exigir identidad administrada de Azure desde la CLI.
+- [Ensayo local de operación con Docker](docs/operacion.md#ensayo-local-con-docker) para comprobar actualizaciones, escalado y restauración de SQL Server y de los archivos originales.
 - Configuración web de Ollama, Azure AI Foundry y endpoints compatibles con Chat Completions, con prueba previa, API keys cifradas y recarga de los workers. La migración 012 guarda la configuración en SQL.
 - Se retiró el SDK de Anthropic y la visión de Claude. Utiliza Tesseract para los escaneos.
 
