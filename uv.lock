@@ -877,7 +877,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.1" },
     { name = "python-multipart", specifier = ">=0.0.20" },
     { name = "redis", specifier = ">=6.0" },
-    { name = "signxml", specifier = ">=4,<5" },
+    { name = "signxml", specifier = ">=4,<6" },
     { name = "sqlalchemy", specifier = ">=2.0.40" },
     { name = "typer", specifier = ">=0.16" },
     { name = "tzdata", specifier = ">=2025.2" },
@@ -2118,16 +2118,17 @@ wheels = [
 
 [[package]]
 name = "signxml"
-version = "4.5.1"
+version = "5.6.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
     { name = "cryptography" },
     { name = "lxml" },
+    { name = "tsp-client" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/55/2e/63f3a26be2a5aba9000bda998197b7e6be700b04a7488ec90d52a5a25423/signxml-4.5.1.tar.gz", hash = "sha256:6378d16cfd79cffc1761b75532e3ce3465ecd0c3a81890398813913d75a0b88a", size = 1615677, upload-time = "2026-06-13T23:51:48.822Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/38/79/69da9190fd3cba6c295a76993d66587d1aea80c57e4750491352c8a432fe/signxml-5.6.1.tar.gz", hash = "sha256:3d30bacdd226d48ad098d5026ddd84a9a389f8116291f4bd4a0cce1ea0a2a415", size = 1799674, upload-time = "2026-12-21T00:36:27.552Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/45/53/a9047a471b2497b0dcbbb68d32cf99ad15e4a28f5d06a03ab5ff5489731d/signxml-4.5.1-py3-none-any.whl", hash = "sha256:20212c609d84596ec87d66df71af69cc6728c94bdbcd9d67fefefcc5d22b8a2d", size = 60549, upload-time = "2026-06-13T23:51:47.462Z" },
+    { url = "https://files.pythonhosted.org/packages/68/7f/6e8b93dd4c4768cd8e0f6eb22c628e79aad242b0962e3bb36d3521a7b7a3/signxml-5.6.1-py3-none-any.whl", hash = "sha256:e98018b6f6d32ee16b7092ee4987c0fa512d1553e0841affd041373effb2e522", size = 85649, upload-time = "2026-12-21T00:36:25.961Z" },
 ]
 
 [[package]]
@@ -2222,6 +2223,20 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/ee/9f/c5201d42a484c061e528825fc8e2d565f5abd50a4ced6fb7d29c4ec99b2b/truststore-0.10.5.tar.gz", hash = "sha256:30d36967ccaded5cbb38d602c433f53600036c79d502f4533a49b60a03bbefcd", size = 28091, upload-time = "2026-10-12T22:27:31.808Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/51/e9/3a7820be2bb0fe53b6bc9c3be26d3d1158004e4c3ab953aa6840b955b1e9/truststore-0.10.5-py3-none-any.whl", hash = "sha256:9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c", size = 19017, upload-time = "2026-10-12T22:27:30.377Z" },
+]
+
+[[package]]
+name = "tsp-client"
+version = "1.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "certifi" },
+    { name = "cryptography" },
+    { name = "requests" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/be/08/18652a2c32caea21dd5d61bd2c5f11c4a26ba6373556a492e6ed84c3180a/tsp_client-1.3.0.tar.gz", hash = "sha256:0edc56f01a533cb5bf3f62658ea9c3daf9015936232f63eceacaf546eea5527f", size = 31826, upload-time = "2026-12-20T23:25:23.321Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6d/ff/445c1ea601b60578a15429ecfdfd8a2a611911e263f209a1a6b38852b6eb/tsp_client-1.3.0-py3-none-any.whl", hash = "sha256:7538fb46d7c948c4ae0f6e6f82b3c981c9eb2012072013309aecd3895be10f0c", size = 24730, upload-time = "2026-12-20T23:25:22.035Z" },
 ]
 
 [[package]]
